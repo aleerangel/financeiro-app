@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from 'react';
 import { formatCurrency } from '@/lib/utils';
+import { generateTimeSeriesInsight } from '@/lib/insight-utils';
 
 export interface ChartSeries {
   id: string;
@@ -24,6 +25,8 @@ export interface SmoothLineChartProps {
   compactLayout?: boolean;
   hideLegend?: boolean;
   hideContainer?: boolean;
+  showAverageLine?: boolean;
+  showStartEndInsight?: boolean;
 }
 
 const DEFAULT_MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
@@ -41,12 +44,14 @@ export function SmoothLineChart({
   compactLayout = false,
   hideLegend = false,
   hideContainer = false,
+  showAverageLine = true,
+  showStartEndInsight = true,
 }: SmoothLineChartProps) {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
   const effectiveLabels = labels || months || DEFAULT_MONTHS;
 
-  const { minVal, maxVal, yTicks } = useMemo(() => {
+  const { minVal, maxVal, yTicks, averageVal } = useMemo(() => {
     let dataMin = Infinity;
     let dataMax = -Infinity;
 
@@ -64,9 +69,16 @@ export function SmoothLineChart({
 
     const tickCount = 5;
 
+    // Calcula média da primeira série de dados (Nota 04 / Sênior)
+    let avg: number | null = null;
+    const primarySeries = series[0];
+    if (primarySeries && primarySeries.values.length > 0) {
+      const sum = primarySeries.values.reduce((acc, curr) => acc + curr, 0);
+      avg = Math.round(sum / primarySeries.values.length);
+    }
+
     if (dynamicYScale) {
       const spread = dataMax - dataMin;
-      // Quando todos os valores são iguais ou variação é mínima, aplica margem proporcional
       const effectiveSpread =
         spread > 0
           ? spread
@@ -77,7 +89,6 @@ export function SmoothLineChart({
       const rawMax = dataMax + pad;
       const rawRange = Math.max(rawMax - rawMin, 4);
 
-      // Calcula passo limpo entre as 4 divisões (5 ticks)
       const rawStep = rawRange / (tickCount - 1);
       const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep || 1)));
       const normalized = rawStep / magnitude;
@@ -109,13 +120,14 @@ export function SmoothLineChart({
         minVal: niceMin,
         maxVal: niceMax,
         yTicks: ticks,
+        averageVal: avg,
       };
     }
 
+    // Comece do Zero: base ancorada em 0 (Nota 04 / Sênior)
     const min = Math.min(0, dataMin);
     const max = Math.max(100, dataMax);
 
-    // Arredonda max para cima para criar divisões limpas
     const range = max - min;
     const magnitude = Math.pow(10, Math.floor(Math.log10(range || 1)));
     const step = Math.max(10, Math.ceil(range / (5 * magnitude)) * magnitude);
@@ -128,7 +140,6 @@ export function SmoothLineChart({
       ticks.push(niceMin + i * tickStep);
     }
 
-    // Garante que 0 está sempre presente nos ticks do eixo Y
     if (!ticks.some((t) => Math.abs(t) < 0.001)) {
       ticks.push(0);
       ticks.sort((a, b) => a - b);
@@ -138,6 +149,7 @@ export function SmoothLineChart({
       minVal: niceMin,
       maxVal: niceMax || 100,
       yTicks: ticks,
+      averageVal: avg,
     };
   }, [series, dynamicYScale]);
 
@@ -146,7 +158,7 @@ export function SmoothLineChart({
   const svgHeight = height;
   const padLeft = compactLayout ? 42 : 85;
   const padRight = compactLayout ? 12 : 25;
-  const padTop = compactLayout ? 16 : 25;
+  const padTop = compactLayout ? 20 : 28;
   const padBottom = compactLayout ? 26 : 35;
 
   const formatTickLabel = (tick: number) => {
@@ -175,6 +187,16 @@ export function SmoothLineChart({
     return padTop + chartH - ratio * chartH;
   };
 
+  // Insight executivo de início e fim (Nota 01 / Sênior)
+  const timeSeriesInsight = useMemo(() => {
+    if (!showStartEndInsight || !series[0] || series[0].values.length < 2) return null;
+    const pts = series[0].values.map((v, i) => ({
+      label: effectiveLabels[i] || `P${i + 1}`,
+      value: v,
+    }));
+    return generateTimeSeriesInsight(title || series[0].name, pts);
+  }, [showStartEndInsight, series, effectiveLabels, title]);
+
   // Calcula caminhos suaves com Catmull-Rom Spline
   const paths = useMemo(() => {
     return series.map((s) => {
@@ -200,7 +222,6 @@ export function SmoothLineChart({
         d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
       }
 
-      // Área sombreada ancorada no piso visível (zero ou minVal quando escala dinâmica > 0)
       const baseVal = Math.max(minVal, Math.min(0, maxVal));
       const baseY = getY(baseVal);
       const lastX = points[points.length - 1].x;
@@ -212,21 +233,32 @@ export function SmoothLineChart({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [series, minVal, maxVal, chartW, chartH, totalPoints]);
 
-  const hasHeader = Boolean(title || subtitle || rightAction);
+  const hasHeader = Boolean(title || subtitle || rightAction || timeSeriesInsight);
 
   const chartBody = (
     <>
       {hasHeader && (
         <div className="flex flex-col xl:flex-row xl:items-center justify-between mb-3 gap-3">
-          <div className="min-w-0">
-            {title && <h3 className="font-bold text-zinc-100 text-base">{title}</h3>}
-            {subtitle && <p className="text-xs text-zinc-400 mt-0.5">{subtitle}</p>}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              {title && <h3 className="font-bold text-[#F8FAFC] text-base">{title}</h3>}
+              {timeSeriesInsight?.startEndNote && (
+                <span className="text-[11px] font-mono text-[#FACC15] bg-[#FACC15]/10 border border-[#FACC15]/20 px-2 py-0.5 rounded-md">
+                  {timeSeriesInsight.startEndNote}
+                </span>
+              )}
+            </div>
+            {subtitle ? (
+              <p className="text-xs text-[#94A3B8] mt-0.5">{subtitle}</p>
+            ) : timeSeriesInsight?.headline ? (
+              <p className="text-xs text-[#94A3B8] mt-0.5">{timeSeriesInsight.headline}</p>
+            ) : null}
           </div>
           {rightAction && <div className="shrink-0 flex items-center flex-wrap gap-2">{rightAction}</div>}
         </div>
       )}
 
-      {/* SVG do Gráfico */}
+      {/* SVG do Gráfico Flat Sênior (Nota 04 e 05) */}
       <div className="w-full overflow-hidden relative flex items-center justify-center">
         <svg
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
@@ -244,7 +276,7 @@ export function SmoothLineChart({
                 x2="0%"
                 y2="100%"
               >
-                <stop offset="0%" stopColor={s.color} stopOpacity="0.2" />
+                <stop offset="0%" stopColor={s.color} stopOpacity="0.18" />
                 <stop offset="100%" stopColor={s.color} stopOpacity="0.0" />
               </linearGradient>
             ))}
@@ -279,6 +311,33 @@ export function SmoothLineChart({
               </g>
             );
           })}
+
+          {/* Linha de Média de Referência (Nota 04 / Sênior) */}
+          {showAverageLine && averageVal !== null && averageVal > minVal && averageVal < maxVal && (
+            <g key="avg-ref-line" className="transition-opacity">
+              <line
+                x1={padLeft}
+                y1={getY(averageVal)}
+                x2={svgWidth - padRight}
+                y2={getY(averageVal)}
+                stroke="#64748B"
+                strokeDasharray="4 4"
+                strokeWidth="1.2"
+                opacity="0.85"
+              />
+              <text
+                x={svgWidth - padRight}
+                y={getY(averageVal) - 4}
+                textAnchor="end"
+                fill="#94A3B8"
+                fontSize="10"
+                fontWeight="600"
+                className="tabular-nums select-none"
+              >
+                Média: {formatTickLabel(averageVal)}
+              </text>
+            </g>
+          )}
 
           {/* Rótulos do Eixo X */}
           {effectiveLabels.map((m, idx) => {
@@ -324,45 +383,60 @@ export function SmoothLineChart({
             />
           ))}
 
-          {/* Linha vertical e pontos de foco no hover */}
+          {/* Linha vertical no hover */}
           {hoveredIndex !== null && (
             <line
               x1={getX(hoveredIndex)}
               y1={padTop}
               x2={getX(hoveredIndex)}
               y2={padTop + chartH}
-              stroke="#52525b"
+              stroke="#64748B"
               strokeDasharray="3 3"
               strokeWidth="1.5"
               className="pointer-events-none"
             />
           )}
 
-          {/* Pontos em cada mês */}
+          {/* Pontos em cada mês com destaque em Início e Fim (Nota 01 e 05) */}
           {paths.map((p, sIdx) => {
             const s = series[sIdx];
             return (
               <g key={`points-${s.id}`}>
                 {p.points.map((pt, mIdx) => {
                   const isHovered = hoveredIndex === mIdx;
+                  const isStartOrEnd = mIdx === 0 || mIdx === p.points.length - 1;
+
                   return (
-                    <circle
-                      key={`pt-${mIdx}`}
-                      cx={pt.x}
-                      cy={pt.y}
-                      r={isHovered ? 6 : (compactLayout ? 4.5 : 3.5)}
-                      fill="#09090b"
-                      stroke={s.color}
-                      strokeWidth={isHovered ? 3.5 : (compactLayout ? 2.5 : 2)}
-                      className="transition-all duration-150 pointer-events-none"
-                    />
+                    <g key={`pt-group-${mIdx}`}>
+                      {isStartOrEnd && sIdx === 0 && (
+                        <circle
+                          cx={pt.x}
+                          cy={pt.y}
+                          r={compactLayout ? 7 : 6}
+                          fill="none"
+                          stroke={s.color}
+                          strokeWidth="1"
+                          opacity="0.4"
+                          className="pointer-events-none"
+                        />
+                      )}
+                      <circle
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={isHovered ? 6 : isStartOrEnd ? 4.5 : (compactLayout ? 3.5 : 3)}
+                        fill="#0D121F"
+                        stroke={s.color}
+                        strokeWidth={isHovered ? 3.5 : isStartOrEnd ? 2.5 : 2}
+                        className="transition-all duration-150 pointer-events-none"
+                      />
+                    </g>
                   );
                 })}
               </g>
             );
           })}
 
-          {/* Zonas de interação transparente para hover em cada ponto */}
+          {/* Zonas de interação transparente para hover */}
           {effectiveLabels.map((_, idx) => {
             const xPos = getX(idx);
             const w = chartW / totalPoints;
@@ -384,14 +458,14 @@ export function SmoothLineChart({
         {/* Tooltip flutuante */}
         {hoveredIndex !== null && (
           <div
-            className="absolute z-20 pointer-events-none bg-zinc-950/95 border border-zinc-700/80 rounded-xl px-3 py-2 shadow-2xl backdrop-blur-md text-xs transition-transform duration-75"
+            className="absolute z-20 pointer-events-none bg-[#0D121F]/95 border border-[#1E293B] rounded-xl px-3 py-2 shadow-2xl backdrop-blur-md text-xs transition-transform duration-75"
             style={{
               left: `${Math.min(80, Math.max(15, (getX(hoveredIndex) / svgWidth) * 100))}%`,
               top: '12%',
               transform: 'translateX(-50%)',
             }}
           >
-            <div className="font-bold text-zinc-200 border-b border-zinc-800 pb-1 mb-1.5 flex items-center justify-between gap-3">
+            <div className="font-bold text-[#F8FAFC] border-b border-[#1E293B] pb-1 mb-1.5 flex items-center justify-between gap-3">
               <span>{tooltipLabels && tooltipLabels[hoveredIndex] ? tooltipLabels[hoveredIndex] : effectiveLabels[hoveredIndex]}</span>
             </div>
             <div className="space-y-1">
@@ -403,14 +477,14 @@ export function SmoothLineChart({
                 return (
                   <div key={s.id} className="space-y-0.5">
                     <div className="flex items-center justify-between gap-4">
-                      <span className="flex items-center gap-1.5 text-zinc-400">
+                      <span className="flex items-center gap-1.5 text-[#94A3B8]">
                         <span
                           className="w-2 h-2 rounded-full"
                           style={{ backgroundColor: s.color }}
                         />
                         {s.name}:
                       </span>
-                      <span className="font-semibold text-zinc-100">{formatted}</span>
+                      <span className="font-semibold text-[#F8FAFC] tabular-nums">{formatted}</span>
                     </div>
                     {dynamicYScale && prevVal !== null && diff !== 0 && (
                       <div className="flex items-center justify-end text-[10px]">
@@ -456,10 +530,9 @@ export function SmoothLineChart({
     <div
       className={`${
         compactLayout ? 'p-3 sm:p-5' : 'p-5'
-      } bg-[#0D121F] border border-[#1E293B] rounded-2xl flex flex-col justify-between relative`}
+      } bg-[#0D121F] border border-[#1E293B] rounded-2xl flex flex-col justify-between relative shadow-sm`}
     >
       {chartBody}
     </div>
   );
 }
-

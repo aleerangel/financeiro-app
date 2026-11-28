@@ -14,6 +14,7 @@ import {
   BarChart2,
   CreditCard,
   Eye,
+  Sparkles,
 } from 'lucide-react';
 import {
   BusinessDashboardData,
@@ -42,6 +43,7 @@ import { SmoothLineChart, ChartSeries } from '../SmoothLineChart';
 import { useIndependentChartPeriod } from '../ChartPeriodToolbar';
 import { MonthlyWrappedBanner } from '@/components/wrapped/MonthlyWrappedBanner';
 import { MonthlyWrappedModal } from '@/components/wrapped/MonthlyWrappedModal';
+import { calculateSpendingLimitInsight } from '@/lib/insight-utils';
 
 const MONTH_FULL_NAMES = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -497,6 +499,17 @@ export function MobileSummaryView({
     yearlyStats,
     generalData,
   ]);
+
+  const mobileSpendingLimit = useMemo(() => {
+    return calculateSpendingLimitInsight({
+      totalAccountsBalance,
+      pendingExpenses: pendingExpense,
+      openInvoices: 0,
+      receivedIncome,
+      pendingIncome,
+      paidExpense,
+    });
+  }, [totalAccountsBalance, pendingExpense, receivedIncome, pendingIncome, paidExpense]);
 
   // Totais do Negócio no Período Ativo (Faturamento, Gastos e Lucro)
   const { bizRevenue, bizExpenses, bizNetProfit } = useMemo(() => {
@@ -954,6 +967,34 @@ export function MobileSummaryView({
                   )}
                 </div>
               </div>
+            </div>
+
+            {/* Termômetro Executivo: Quanto posso gastar? (Sênior) */}
+            <div className={`p-2.5 rounded-xl border ${
+              mobileSpendingLimit.isDeficit
+                ? 'bg-rose-500/10 border-rose-500/25 text-rose-300'
+                : 'bg-zinc-950/80 border-zinc-800 text-zinc-100'
+            }`}>
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#FACC15] flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 text-[#FACC15]" />
+                  Quanto posso gastar?
+                </span>
+                <span className="text-[10px] text-zinc-400 font-medium">
+                  {mobileSpendingLimit.limitingFactor === 'account_balance'
+                    ? 'Saldo em contas'
+                    : mobileSpendingLimit.limitingFactor === 'monthly_flow'
+                    ? 'Fluxo do mês'
+                    : 'Atenção'}
+                </span>
+              </div>
+              <div className="text-sm font-black mt-0.5 tabular-nums text-zinc-100">
+                {formatHidden(formatCurrency(Math.max(0, mobileSpendingLimit.availableAmount)))}
+                <span className="text-xs font-normal text-zinc-400 ml-1">até fechar o mês</span>
+              </div>
+              <p className="text-[10px] text-zinc-400 mt-0.5 truncate" title={mobileSpendingLimit.detail}>
+                {mobileSpendingLimit.detail}
+              </p>
             </div>
 
             <SmoothLineChart

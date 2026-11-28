@@ -1,0 +1,116 @@
+import { describe, it, expect } from 'vitest';
+import {
+  calculateSpendingLimitInsight,
+  generateCategoryBreakdownInsight,
+  generateTimeSeriesInsight,
+} from './insight-utils';
+
+const cleanSpace = (str: string) => str.replace(/\u00a0/g, ' ');
+
+describe('insight-utils', () => {
+  describe('calculateSpendingLimitInsight', () => {
+    it('deve limitar pelo saldo em contas quando ele for o gargalo', () => {
+      // Saldo em contas: 3000, pendências: 1000 => Saldo livre = 2000
+      // Receitas: 10000, Despesas totais: 4000 => Fluxo livre = 6000
+      // Gargalo = Saldo em contas (2000)
+      const insight = calculateSpendingLimitInsight({
+        totalAccountsBalance: 3000,
+        pendingExpenses: 500,
+        openInvoices: 500,
+        receivedIncome: 5000,
+        pendingIncome: 5000,
+        paidExpense: 3000,
+      });
+
+      expect(insight.availableAmount).toBe(2000);
+      expect(insight.limitingFactor).toBe('account_balance');
+      expect(insight.isDeficit).toBe(false);
+      expect(cleanSpace(insight.headline)).toContain('Disponível para gastar: R$ 2.000,00');
+      expect(insight.detail).toContain('saldo disponível em contas');
+    });
+
+    it('deve limitar pelo fluxo do mês quando ele for o gargalo', () => {
+      // Saldo em contas: 20000, pendências: 1000 => Saldo livre = 19000
+      // Receitas: 5000, Despesas totais: 4500 => Fluxo livre = 500
+      // Gargalo = Fluxo do mês (500)
+      const insight = calculateSpendingLimitInsight({
+        totalAccountsBalance: 20000,
+        pendingExpenses: 500,
+        openInvoices: 500,
+        receivedIncome: 3000,
+        pendingIncome: 2000,
+        paidExpense: 3500,
+      });
+
+      expect(insight.availableAmount).toBe(500);
+      expect(insight.limitingFactor).toBe('monthly_flow');
+      expect(insight.isDeficit).toBe(false);
+      expect(cleanSpace(insight.headline)).toContain('Disponível para gastar: R$ 500,00');
+      expect(insight.detail).toContain('fluxo de receitas do mês');
+    });
+
+    it('deve identificar déficit e alertar corretamente', () => {
+      // Despesas superam receitas e saldo livre é negativo
+      const insight = calculateSpendingLimitInsight({
+        totalAccountsBalance: 1000,
+        pendingExpenses: 1500,
+        openInvoices: 0,
+        receivedIncome: 2000,
+        pendingIncome: 0,
+        paidExpense: 2200,
+      });
+
+      expect(insight.isDeficit).toBe(true);
+      expect(insight.limitingFactor).toBe('deficit');
+      expect(cleanSpace(insight.headline)).toContain('Sem margem para gastos (déficit de R$ 1.700,00)');
+    });
+  });
+
+  describe('generateCategoryBreakdownInsight', () => {
+    it('deve extrair a categoria líder de despesas com percentual correto', () => {
+      const insight = generateCategoryBreakdownInsight(
+        [
+          { name: 'Alimentação', amount: 1500 },
+          { name: 'Transporte', amount: 500 },
+          { name: 'Lazer', amount: 500 },
+        ],
+        'expense'
+      );
+
+      expect(insight.leadCategoryName).toBe('Alimentação');
+      expect(insight.leadPercentage).toBe(60);
+      expect(insight.headline).toContain('Alimentação lidera com 60% dos gastos');
+    });
+
+    it('deve tratar lista vazia com mensagem amigável', () => {
+      const insight = generateCategoryBreakdownInsight([], 'income');
+      expect(insight.headline).toBe('Nenhuma receita registrada no período');
+    });
+  });
+
+  describe('generateTimeSeriesInsight', () => {
+    it('deve calcular crescimento e formatar início e fim', () => {
+      const insight = generateTimeSeriesInsight('Receita', [
+        { label: 'Jun', value: 85000 },
+        { label: 'Jul', value: 90000 },
+        { label: 'Nov', value: 108000 },
+      ]);
+
+      expect(insight.trend).toBe('up');
+      expect(insight.growthPct).toBe(27);
+      expect(insight.headline).toBe('Receita subiu 27% de Jun a Nov');
+      expect(cleanSpace(insight.startEndNote)).toContain('Jun: R$ 85.000,00 → Nov: R$ 108.000,00');
+    });
+
+    it('deve calcular queda corretamente', () => {
+      const insight = generateTimeSeriesInsight('Gastos', [
+        { label: 'Out', value: 10000 },
+        { label: 'Nov', value: 8000 },
+      ]);
+
+      expect(insight.trend).toBe('down');
+      expect(insight.growthPct).toBe(-20);
+      expect(insight.headline).toBe('Gastos recuou 20% de Out a Nov');
+    });
+  });
+});

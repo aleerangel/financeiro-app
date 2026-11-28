@@ -14,6 +14,7 @@ import {
   Plus,
   ArrowRightLeft,
   PieChart,
+  Sparkles,
 } from 'lucide-react';
 import { AccountWithBalance } from '@/lib/actions/accounts';
 import { CreditCardWithUsage } from '@/lib/actions/credit-cards';
@@ -40,6 +41,7 @@ import { formatCurrency, formatDate } from '@/lib/utils';
 import { Store } from 'lucide-react';
 import { useMobileNavigation } from '@/context/MobileNavigationContext';
 import { WalletInvoiceCard } from '@/components/cards/WalletInvoiceCard';
+import { calculateSpendingLimitInsight } from '@/lib/insight-utils';
 
 const CategoryEvolutionModal = dynamic(
   () => import('../CategoryEvolutionModal').then((m) => m.CategoryEvolutionModal),
@@ -200,6 +202,15 @@ export function GeneralDashboardDesktop({
     .filter((t) => !(t.recurrence_id && !t.is_paid))
     .slice(0, 5);
 
+  const spendingLimit = calculateSpendingLimitInsight({
+    totalAccountsBalance: totalBalance,
+    pendingExpenses: pendingExpense,
+    openInvoices: totalCurrentInvoice,
+    receivedIncome,
+    pendingIncome,
+    paidExpense,
+  });
+
   return (
     <div className="space-y-6 min-w-0">
       {/* 1. Primeira Linha: Indicadores principais na ordem Entradas -> Saídas -> Resultado (~145px) */}
@@ -326,6 +337,34 @@ export function GeneralDashboardDesktop({
               <span className="text-[#64748B]">
                 {accounts.length} {accounts.length === 1 ? 'conta' : 'contas'}
               </span>
+            </div>
+
+            {/* Termômetro Executivo: Quanto posso gastar? (Sênior) */}
+            <div className={`mt-3 p-2.5 rounded-xl border ${
+              spendingLimit.isDeficit
+                ? 'bg-rose-500/10 border-rose-500/25 text-rose-300'
+                : 'bg-[#151D30] border-[#1E293B] text-[#F8FAFC]'
+            }`}>
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#FACC15] flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 text-[#FACC15]" />
+                  Quanto posso gastar?
+                </span>
+                <span className="text-[10px] text-[#94A3B8] font-medium">
+                  {spendingLimit.limitingFactor === 'account_balance'
+                    ? 'Saldo em contas'
+                    : spendingLimit.limitingFactor === 'monthly_flow'
+                    ? 'Fluxo do mês'
+                    : 'Atenção'}
+                </span>
+              </div>
+              <div className="text-sm font-black mt-0.5 tabular-nums text-[#F8FAFC]">
+                {formatHidden(formatCurrency(Math.max(0, spendingLimit.availableAmount)))}
+                <span className="text-xs font-normal text-[#94A3B8] ml-1">até fechar o mês</span>
+              </div>
+              <p className="text-[10px] text-[#94A3B8] mt-0.5 truncate" title={spendingLimit.detail}>
+                {spendingLimit.detail}
+              </p>
             </div>
           </div>
         </div>
