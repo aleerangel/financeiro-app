@@ -107,17 +107,36 @@ export async function syncMonthlyRecurrences(month: number, year: number) {
     return;
   }
 
-  const { data: recurrences, error: recError } = await supabase
+  let { data: recurrences, error: recError } = await supabase
     .from('recurrences')
     .select(`
-      id, user_id, description, amount, type, due_day, start_date, end_date, active, created_at,
-      category_id, account_id, credit_card_id, notes, scope,
-      category:categories(id, name, color, icon)
+      id, user_id, description, amount, type, due_day, frequency, active, created_at,
+      category_id, account_id, credit_card_id, scope,
+      category:categories(id, name, color, icon, scope)
     `)
     .eq('user_id', user.id)
     .eq('active', true);
 
-  if (recError || !recurrences || recurrences.length === 0) {
+  if (recError && recError.message?.includes('scope')) {
+    const retry = await supabase
+      .from('recurrences')
+      .select(`
+        id, user_id, description, amount, type, due_day, frequency, active, created_at,
+        category_id, account_id, credit_card_id,
+        category:categories(id, name, color, icon)
+      `)
+      .eq('user_id', user.id)
+      .eq('active', true);
+    recurrences = retry.data as typeof recurrences;
+    recError = retry.error;
+  }
+
+  if (recError) {
+    console.error('Erro ao buscar recorrências para sincronização:', recError);
+    return;
+  }
+
+  if (!recurrences || recurrences.length === 0) {
     syncCache.set(cacheKey, Date.now());
     return;
   }
