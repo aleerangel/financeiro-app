@@ -15,6 +15,8 @@ import {
   ArrowRightLeft,
   PieChart,
   Sparkles,
+  ShieldCheck,
+  ChevronDown,
 } from 'lucide-react';
 import { AccountWithBalance } from '@/lib/actions/accounts';
 import { CreditCardWithUsage } from '@/lib/actions/credit-cards';
@@ -42,6 +44,11 @@ import { Store } from 'lucide-react';
 import { useMobileNavigation } from '@/context/MobileNavigationContext';
 import { WalletInvoiceCard } from '@/components/cards/WalletInvoiceCard';
 import { calculateSpendingLimitInsight } from '@/lib/insight-utils';
+import {
+  splitOperationalAndReserveAccounts,
+  getReserveAccountIdSet,
+  isIsolatedReserveTransaction,
+} from '@/lib/account-reserve-utils';
 
 const CategoryEvolutionModal = dynamic(
   () => import('../CategoryEvolutionModal').then((m) => m.CategoryEvolutionModal),
@@ -78,6 +85,7 @@ export function GeneralDashboardDesktop({
   const { month, year } = useDateContext();
   const { hasBusiness, businessName } = useBusinessProfile();
   const { showValues } = useMobileNavigation();
+  const [showReserveDetails, setShowReserveDetails] = useState(false);
   const formatHidden = (val: string) => (showValues ? val : '••••••');
   const [evolutionModalState, setEvolutionModalState] = useState<{
     type: 'income' | 'expense';
@@ -145,8 +153,22 @@ export function GeneralDashboardDesktop({
   const balanceLabels = balanceChart.activeStats.map((s) => s.label);
   const balanceTooltipLabels = balanceChart.activeStats.map((s) => s.fullLabel || s.label);
 
-  // Cálculos do mês atual
-  const totalBalance = accounts.reduce((sum, acc) => sum + Number(acc.current_balance || 0), 0);
+  // Isolamento da Reserva de Emergência: saldos e transações internas ficam fora do saldo disponível e fluxo mensal
+  const {
+    operationalAccounts,
+    reserveAccounts,
+    operationalBalance,
+    reserveBalance,
+    reserveTarget,
+    reserveProgressPct,
+  } = splitOperationalAndReserveAccounts(accounts);
+  const reserveAccountIds = getReserveAccountIdSet(accounts);
+  const operationalTransactions = transactions.filter(
+    (t) => !isIsolatedReserveTransaction(t, reserveAccountIds)
+  );
+
+  // Cálculos do mês atual (apenas contas operacionais)
+  const totalBalance = operationalBalance;
 
   let receivedIncome = 0;
   let pendingIncome = 0;
@@ -155,7 +177,7 @@ export function GeneralDashboardDesktop({
   let paidExpense = 0;
   let pendingExpense = 0;
 
-  for (const t of transactions) {
+  for (const t of operationalTransactions) {
     const amt = Number(t.amount);
     if (t.type === 'income') {
       if (isBarbeariaServiceIncome(t)) {
@@ -198,7 +220,7 @@ export function GeneralDashboardDesktop({
       ? 100
       : 0;
 
-  const recentTransactions = transactions
+  const recentTransactions = operationalTransactions
     .filter((t) => !(t.recurrence_id && !t.is_paid))
     .slice(0, 5);
 
@@ -335,7 +357,7 @@ export function GeneralDashboardDesktop({
                 Balanço: {formatHidden(formatCurrency(receivedIncome - paidExpense))}
               </span>
               <span className="text-[#64748B]">
-                {accounts.length} {accounts.length === 1 ? 'conta' : 'contas'}
+                {operationalAccounts.length} {operationalAccounts.length === 1 ? 'conta' : 'contas'}
               </span>
             </div>
 
@@ -366,6 +388,53 @@ export function GeneralDashboardDesktop({
                 {spendingLimit.detail}
               </p>
             </div>
+            {/* Indicador Discreto / Colapsável da Reserva de Emergência */}
+            {reserveAccounts.length > 0 && (
+              <div className="mt-2 pt-2 border-t border-[#1E293B]/70">
+                <button
+                  type="button"
+                  onClick={() => setShowReserveDetails((prev) => !prev)}
+                  className="w-full flex items-center justify-between text-[11px] text-[#94A3B8] hover:text-[#F8FAFC] transition"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#FACC15]" />
+                    <span>Reserva protegida</span>
+                  </span>
+                  <span className="flex items-center gap-1 font-semibold text-[#FACC15] tabular-nums">
+                    {formatHidden(formatCurrency(reserveBalance))}
+                    <ChevronDown
+                      className={`w-3 h-3 transition-transform ${showReserveDetails ? 'rotate-180' : ''}`}
+                    />
+                  </span>
+                </button>
+                {showReserveDetails && (
+                  <div className="mt-2 p-2 rounded-lg bg-[#080B11] border border-[#1E293B] space-y-1.5 text-[10px]">
+                    <div className="flex items-center justify-between text-[#94A3B8]">
+                      <span>Isolada do saldo disponível</span>
+                      {reserveTarget > 0 && (
+                        <span className="text-[#FACC15] font-semibold tabular-nums">
+                          {reserveProgressPct}% da meta
+                        </span>
+                      )}
+                    </div>
+                    {reserveTarget > 0 && (
+                      <div className="w-full h-1 bg-[#1E293B] rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-[#FACC15] rounded-full"
+                          style={{ width: `${reserveProgressPct}%` }}
+                        />
+                      </div>
+                    )}
+                    <Link
+                      href="/contas"
+                      className="block text-right text-[#FACC15] hover:underline font-medium"
+                    >
+                      Gerenciar em Contas →
+                    </Link>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -375,8 +444,8 @@ export function GeneralDashboardDesktop({
         {/* Esquerda (50%): Evolução de Entradas & Receitas por Categoria */}
         <div className="min-w-0">
           <MonthlyBarChart
-            transactions={transactions}
-            accounts={accounts}
+            transactions={operationalTransactions}
+            accounts={operationalAccounts}
             incomeEvolution={generalData?.incomeCategoryEvolution || []}
             currentMonth={month}
             year={year}
@@ -389,7 +458,7 @@ export function GeneralDashboardDesktop({
         {/* Direita (50%): Distribuição de Saídas & Gastos por Categoria */}
         <div className="min-w-0">
           <CategoryDonutChart
-            transactions={transactions}
+            transactions={operationalTransactions}
             expenseEvolution={generalData?.expenseCategoryEvolution || []}
             currentMonth={month}
             year={year}
@@ -472,7 +541,7 @@ export function GeneralDashboardDesktop({
             </div>
 
             <div className="divide-y divide-[#1E293B]/80 max-h-[340px] overflow-y-auto scrollbar-thin">
-              {accounts.map((acc) => (
+              {operationalAccounts.map((acc) => (
                 <div key={acc.id} className="py-2.5 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
@@ -495,15 +564,15 @@ export function GeneralDashboardDesktop({
                 </div>
               ))}
 
-              {accounts.length === 0 && (
+              {operationalAccounts.length === 0 && (
                 <p className="py-8 text-center text-xs text-[#64748B]">
-                  Nenhuma conta cadastrada ainda.
+                  Nenhuma conta operacional cadastrada ainda.
                 </p>
               )}
             </div>
 
             {/* Preenchimento inteligente quando há poucas contas: Concentração de Liquidez e Ações Rápidas */}
-            {accounts.length > 0 && accounts.length <= 2 && (
+            {operationalAccounts.length > 0 && operationalAccounts.length <= 2 && (
               <div className="mt-3 space-y-3">
                 <div className="p-3 bg-[#080B11]/80 border border-[#1E293B]/70 rounded-xl space-y-2">
                   <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
@@ -511,10 +580,10 @@ export function GeneralDashboardDesktop({
                       Concentração de Saldo
                     </span>
                     <span className="text-[#FACC15] font-medium text-[10px]">
-                      {accounts.length === 1 ? '100% nesta conta' : 'Distribuição'}
+                      {operationalAccounts.length === 1 ? '100% nesta conta' : 'Distribuição'}
                     </span>
                   </div>
-                  {accounts.map((acc) => {
+                  {operationalAccounts.map((acc) => {
                     const pct =
                       totalBalance > 0
                         ? Math.max(

@@ -126,7 +126,11 @@ export function isYieldTransaction(
  * - Se o mês for futuro: calcula a soma integral de estimated_monthly_yield de todas as contas.
  */
 export function calculatePendingProjectedYield(
-  accounts: Array<{ estimated_monthly_yield?: number; total_yield_current_month?: number }>,
+  accounts: Array<{
+    estimated_monthly_yield?: number;
+    total_yield_current_month?: number;
+    is_emergency_reserve?: boolean | null;
+  }>,
   targetMonth: number,
   targetYear: number,
   currentMonth: number,
@@ -134,6 +138,10 @@ export function calculatePendingProjectedYield(
   currentDay?: number
 ): number {
   if (!accounts || accounts.length === 0) return 0;
+
+  // Contas de Reserva de Emergência ficam isoladas do fluxo e projeções mensais
+  const operationalAccounts = accounts.filter((a) => !a.is_emergency_reserve);
+  if (operationalAccounts.length === 0) return 0;
 
   // Mês no passado: nenhum rendimento futuro pendente
   if (
@@ -155,7 +163,7 @@ export function calculatePendingProjectedYield(
 
     const remainingRatio = remainingDays / totalDaysInMonth;
 
-    const pendingTotal = accounts.reduce((acc, a) => {
+    const pendingTotal = operationalAccounts.reduce((acc, a) => {
       const est = Number(a.estimated_monthly_yield) || 0;
       const recorded = Number(a.total_yield_current_month) || 0;
       const unrecordedEst = Math.max(0, est - recorded);
@@ -167,7 +175,7 @@ export function calculatePendingProjectedYield(
   }
 
   // Mês futuro: estimativa mensal integral
-  const futureTotal = accounts.reduce((acc, a) => {
+  const futureTotal = operationalAccounts.reduce((acc, a) => {
     return acc + (Number(a.estimated_monthly_yield) || 0);
   }, 0);
   return Math.round(futureTotal * 100) / 100;

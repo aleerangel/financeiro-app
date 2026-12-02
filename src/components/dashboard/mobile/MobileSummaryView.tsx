@@ -44,6 +44,11 @@ import { useIndependentChartPeriod } from '../ChartPeriodToolbar';
 import { MonthlyWrappedBanner } from '@/components/wrapped/MonthlyWrappedBanner';
 import { MonthlyWrappedModal } from '@/components/wrapped/MonthlyWrappedModal';
 import { calculateSpendingLimitInsight } from '@/lib/insight-utils';
+import {
+  splitOperationalAndReserveAccounts,
+  getReserveAccountIdSet,
+  isIsolatedReserveTransaction,
+} from '@/lib/account-reserve-utils';
 
 const MONTH_FULL_NAMES = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -400,10 +405,22 @@ export function MobileSummaryView({
     };
   }, [flowChart.activeStats, accounts]);
 
-  // Total das contas ativas somadas
-  const totalAccountsBalance = useMemo(() => {
-    return accounts.reduce((sum, a) => sum + Number(a.current_balance || 0), 0);
-  }, [accounts]);
+  const {
+    operationalAccounts,
+    reserveAccounts,
+    operationalBalance,
+    reserveBalance,
+  } = useMemo(() => splitOperationalAndReserveAccounts(accounts), [accounts]);
+
+  const reserveAccountIds = useMemo(() => getReserveAccountIdSet(accounts), [accounts]);
+
+  const operationalPeriodTransactions = useMemo(
+    () => periodTransactions.filter((t) => !isIsolatedReserveTransaction(t, reserveAccountIds)),
+    [periodTransactions, reserveAccountIds]
+  );
+
+  // Total das contas operacionais somadas (excluindo Reserva de Emergência)
+  const totalAccountsBalance = operationalBalance;
 
   // Receitas e Despesas correspondentes ao período ativo
   const {
@@ -432,7 +449,7 @@ export function MobileSummaryView({
         0
       );
 
-      for (const t of periodTransactions) {
+      for (const t of operationalPeriodTransactions) {
         const amt = Number(t.amount) || 0;
         if (!t.is_paid) {
           if (t.type === 'income') pendInc += amt;
@@ -451,6 +468,7 @@ export function MobileSummaryView({
       );
 
       for (const t of transactions) {
+        if (isIsolatedReserveTransaction(t, reserveAccountIds)) continue;
         const amt = Number(t.amount) || 0;
         if (!t.is_paid) {
           if (t.type === 'income') pendInc += amt;
@@ -459,8 +477,8 @@ export function MobileSummaryView({
       }
     } else {
       // No modo mensal: transações do mês selecionado
-      if (periodTransactions.length > 0) {
-        for (const t of periodTransactions) {
+      if (operationalPeriodTransactions.length > 0) {
+        for (const t of operationalPeriodTransactions) {
           const amt = Number(t.amount) || 0;
           if (t.type === 'income') {
             if (t.is_paid) recInc += amt;
@@ -494,7 +512,8 @@ export function MobileSummaryView({
     flowChart.activeStats,
     flowChart.activeData,
     flowChart.month,
-    periodTransactions,
+    operationalPeriodTransactions,
+    reserveAccountIds,
     transactions,
     yearlyStats,
     generalData,
@@ -1009,8 +1028,8 @@ export function MobileSummaryView({
             />
           </div>
 
-          {/* Saldo das Contas Bancárias (Lista Analítica - Apenas se houver contas) */}
-          {accounts && accounts.length > 0 && (
+          {/* Saldo das Contas Bancárias (Lista Analítica - Apenas contas operacionais) */}
+          {operationalAccounts.length > 0 && (
             <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -1027,7 +1046,7 @@ export function MobileSummaryView({
               </div>
 
               <div className="space-y-2">
-                {accounts.map((acc) => (
+                {operationalAccounts.map((acc) => (
                   <div
                     key={acc.id}
                     className="p-2.5 bg-zinc-950/70 border border-zinc-800/80 rounded-xl flex items-center justify-between"
@@ -1067,14 +1086,22 @@ export function MobileSummaryView({
                   </div>
                 ))}
               </div>
+              {reserveAccounts.length > 0 && (
+                <div className="pt-2 border-t border-zinc-800 flex items-center justify-between text-[11px] text-zinc-400">
+                  <span>🛡️ Reserva protegida (isolada)</span>
+                  <span className="font-bold text-[#FACC15] tabular-nums">
+                    {formatHidden(formatCurrency(reserveBalance))}
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
           {/* Comparativo de Receitas e Balanço Geral */}
           <MonthlyBarChart
             key={`income-${flowChart.year}-${flowChart.month}-${flowChart.period}-${flowChart.selectedWeekIndex}`}
-            transactions={periodTransactions}
-            accounts={accounts}
+            transactions={operationalPeriodTransactions}
+            accounts={operationalAccounts}
             incomeEvolution={(flowChart.activeData as GeneralDashboardData)?.incomeCategoryEvolution || generalData?.incomeCategoryEvolution || []}
             currentMonth={flowChart.month}
             year={flowChart.year}
@@ -1086,7 +1113,7 @@ export function MobileSummaryView({
           {(totalExpense > 0 || paidExpense > 0 || loadedTransactions.loading) && (
             <CategoryDonutChart
               key={`expense-${flowChart.year}-${flowChart.month}-${flowChart.period}-${flowChart.selectedWeekIndex}`}
-              transactions={periodTransactions}
+              transactions={operationalPeriodTransactions}
               expenseEvolution={(flowChart.activeData as GeneralDashboardData)?.expenseCategoryEvolution || generalData?.expenseCategoryEvolution || []}
               currentMonth={flowChart.month}
               year={flowChart.year}

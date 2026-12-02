@@ -430,7 +430,10 @@ function MobileQuickTransactionModalDialog() {
                   onChange={(e) => setAccountId(e.target.value)}
                   className="w-full bg-[#080B11] border border-[#1E293B] rounded-xl px-3 py-2.5 text-xs text-[#F8FAFC] focus:outline-none focus:border-[#FACC15]/50"
                 >
-                  {accounts.map((a) => (
+                  {(accounts.some((a) => !a.is_emergency_reserve)
+                    ? accounts.filter((a) => !a.is_emergency_reserve)
+                    : accounts
+                  ).map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name}
                     </option>

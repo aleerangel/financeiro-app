@@ -3,10 +3,11 @@
 import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { Plus, Wallet, Landmark, PiggyBank, TrendingUp, MoreVertical, Pencil, Trash2, Sparkles } from 'lucide-react';
+import { Plus, Wallet, Landmark, PiggyBank, TrendingUp, MoreVertical, Pencil, Trash2, Sparkles, ShieldCheck, ArrowLeftRight, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { AccountWithBalance, deleteAccount } from '@/lib/actions/accounts';
+import { splitOperationalAndReserveAccounts } from '@/lib/account-reserve-utils';
 import { formatCurrency } from '@/lib/utils';
 
 const AccountModal = dynamic(
@@ -17,6 +18,12 @@ const AccountModal = dynamic(
 const EditAccountBalanceModal = dynamic(
   () =>
     import('./EditAccountBalanceModal').then((m) => m.EditAccountBalanceModal),
+  { ssr: false }
+);
+
+const TransferAccountsModal = dynamic(
+  () =>
+    import('./TransferAccountsModal').then((m) => m.TransferAccountsModal),
   { ssr: false }
 );
 
@@ -34,12 +41,27 @@ export function AccountsList({ initialAccounts }: AccountsListProps) {
   const [accountToAdjustBalance, setAccountToAdjustBalance] = useState<AccountWithBalance | null>(null);
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [transferModalState, setTransferModalState] = useState<{
+    isOpen: boolean;
+    fromId?: string;
+    toId?: string;
+    title?: string;
+  }>({ isOpen: false });
 
-  const totalBalance = initialAccounts.reduce((acc, curr) => acc + curr.current_balance, 0);
-  const totalYieldMonth = initialAccounts.reduce((acc, curr) => acc + (curr.total_yield_current_month || 0), 0);
-  const totalYieldAllTime = initialAccounts.reduce((acc, curr) => acc + (curr.total_yield_all_time || 0), 0);
-  const totalEstimatedMonthlyYield = initialAccounts.reduce((acc, curr) => acc + (curr.estimated_monthly_yield || 0), 0);
-  const totalEstimatedYearlyYield = initialAccounts.reduce((acc, curr) => acc + (curr.estimated_yearly_yield || 0), 0);
+  const {
+    operationalAccounts,
+    reserveAccounts,
+    operationalBalance,
+    reserveBalance,
+    reserveTarget,
+    reserveProgressPct,
+  } = splitOperationalAndReserveAccounts(initialAccounts);
+
+  const totalBalance = operationalBalance;
+  const totalYieldMonth = operationalAccounts.reduce((acc, curr) => acc + (curr.total_yield_current_month || 0), 0);
+  const totalYieldAllTime = operationalAccounts.reduce((acc, curr) => acc + (curr.total_yield_all_time || 0), 0);
+  const totalEstimatedMonthlyYield = operationalAccounts.reduce((acc, curr) => acc + (curr.estimated_monthly_yield || 0), 0);
+  const totalEstimatedYearlyYield = operationalAccounts.reduce((acc, curr) => acc + (curr.estimated_yearly_yield || 0), 0);
 
   const getAccountIcon = (type: string) => {
     switch (type) {
@@ -110,23 +132,41 @@ export function AccountsList({ initialAccounts }: AccountsListProps) {
         <div className="flex flex-col justify-between gap-4 p-5 bg-[#0D121F] border border-[#1E293B] rounded-2xl">
           <div>
             <span className="text-xs uppercase tracking-wider text-[#94A3B8] font-semibold">
-              Saldo Total em Contas
+              Saldo Disponível em Contas
             </span>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-[#F8FAFC] mt-1 tabular-nums">
               {formatCurrency(totalBalance)}
             </h2>
           </div>
 
-          <button
-            onClick={() => {
-              setAccountToEdit(null);
-              setModalOpen(true);
-            }}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-[#FACC15] hover:bg-[#FDE047] active:bg-[#EAB308] text-[#080B11] font-bold text-sm rounded-xl transition shadow-lg shadow-[#FACC15]/20"
-          >
-            <Plus className="w-4 h-4 stroke-[3]" />
-            Nova Conta
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => {
+                setAccountToEdit(null);
+                setModalOpen(true);
+              }}
+              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-[#FACC15] hover:bg-[#FDE047] active:bg-[#EAB308] text-[#080B11] font-bold text-sm rounded-xl transition shadow-lg shadow-[#FACC15]/20"
+            >
+              <Plus className="w-4 h-4 stroke-[3]" />
+              Nova Conta
+            </button>
+            {initialAccounts.length >= 2 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setTransferModalState({
+                    isOpen: true,
+                    title: 'Transferir entre Contas',
+                  })
+                }
+                className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-[#151D30] hover:bg-[#1E293B] text-[#F8FAFC] border border-[#1E293B] font-semibold text-sm rounded-xl transition"
+                title="Transferir entre contas sem contar como gasto ou receita"
+              >
+                <ArrowLeftRight className="w-4 h-4 text-[#FACC15]" />
+                Transferir
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-col justify-between gap-3 p-5 bg-[#0D121F] border border-emerald-500/20 rounded-2xl">
@@ -167,9 +207,9 @@ export function AccountsList({ initialAccounts }: AccountsListProps) {
         </div>
       </div>
 
-      {/* Grid de Contas */}
+      {/* Grid de Contas Operacionais */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {initialAccounts.map((account) => {
+        {operationalAccounts.map((account) => {
           const Icon = getAccountIcon(account.type);
           const hasYieldConfig = Boolean(
             account.yield_type && account.yield_type !== 'none' && (account.yield_rate ?? 0) > 0
@@ -308,14 +348,198 @@ export function AccountsList({ initialAccounts }: AccountsListProps) {
           );
         })}
 
-        {initialAccounts.length === 0 && (
+        {operationalAccounts.length === 0 && (
           <div className="col-span-full py-12 text-center text-[#64748B] bg-[#0D121F] border border-dashed border-[#1E293B] rounded-2xl">
             <Landmark className="w-10 h-10 mx-auto mb-2 opacity-40" />
-            <p className="text-sm font-medium">Nenhuma conta encontrada.</p>
+            <p className="text-sm font-medium">Nenhuma conta operacional encontrada.</p>
             <p className="text-xs text-[#64748B] mt-1">Clique em &quot;Nova Conta&quot; para cadastrar sua primeira carteira ou banco.</p>
           </div>
         )}
       </div>
+
+      {/* Seção Isolada: Reserva de Emergência */}
+      <div className="p-5 bg-[#0D121F] border border-[#FACC15]/25 rounded-2xl space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#FACC15]/10 border border-[#FACC15]/25 flex items-center justify-center text-[#FACC15] shrink-0">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base font-bold text-[#F8FAFC]">
+                  Reserva de Emergência
+                </h2>
+                <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-[#FACC15]/10 text-[#FACC15] border border-[#FACC15]/25 rounded-full">
+                  Isolada do Saldo Livre
+                </span>
+              </div>
+              <p className="text-xs text-[#94A3B8] mt-0.5">
+                Valores protegidos: não entram no saldo disponível, no &ldquo;Quanto posso gastar?&rdquo; nem nas receitas do mês.
+              </p>
+            </div>
+          </div>
+
+          <div className="text-left sm:text-right shrink-0">
+            <span className="text-[11px] uppercase tracking-wider text-[#94A3B8] font-semibold block">
+              Total Guardado
+            </span>
+            <span className="text-2xl font-extrabold text-[#FACC15] tabular-nums">
+              {formatCurrency(reserveBalance)}
+            </span>
+          </div>
+        </div>
+
+        {reserveTarget > 0 && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs tabular-nums">
+              <span className="text-[#94A3B8] font-medium">
+                Progresso da Meta: <strong className="text-[#F8FAFC]">{reserveProgressPct}%</strong>
+              </span>
+              <span className="text-[#94A3B8]">
+                Meta: <strong className="text-[#F8FAFC]">{formatCurrency(reserveTarget)}</strong>
+              </span>
+            </div>
+            <div className="w-full h-2.5 bg-[#080B11] rounded-full overflow-hidden border border-[#1E293B]">
+              <div
+                className="h-full bg-[#FACC15] rounded-full transition-all duration-500"
+                style={{ width: `${reserveProgressPct}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {reserveAccounts.length === 0 ? (
+          <div className="py-6 px-4 text-center bg-[#080B11]/60 border border-dashed border-[#1E293B] rounded-xl">
+            <p className="text-xs text-[#94A3B8]">
+              Nenhuma conta marcada como Reserva de Emergência ainda.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setAccountToEdit(null);
+                setModalOpen(true);
+              }}
+              className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-[#FACC15] hover:text-[#FDE047] transition"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Criar ou marcar conta como Reserva
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {reserveAccounts.map((account) => {
+              const firstOperational = operationalAccounts[0];
+              const hasYieldConfig = Boolean(
+                account.yield_type && account.yield_type !== 'none' && (account.yield_rate ?? 0) > 0
+              );
+
+              return (
+                <div
+                  key={account.id}
+                  className="relative p-4 bg-[#080B11] border border-[#1E293B] rounded-xl flex flex-col justify-between space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-bold text-[#F8FAFC] text-sm truncate">{account.name}</h3>
+                        {hasYieldConfig && (
+                          <span className="px-2 py-0.5 text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-full">
+                            {account.yield_label}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[#94A3B8]">
+                        {getAccountTypeLabel(account.type)}
+                        {account.emergency_target_amount
+                          ? ` • Meta: ${formatCurrency(Number(account.emergency_target_amount))}`
+                          : ''}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleEdit(account)}
+                        className="p-1.5 text-[#94A3B8] hover:text-[#F8FAFC] rounded-lg hover:bg-[#151D30] transition"
+                        title="Editar Reserva"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenBalanceModal(account, 'yield')}
+                        className="p-1.5 text-emerald-400 hover:bg-[#151D30] rounded-lg transition"
+                        title="Lançar Rendimento na Reserva"
+                      >
+                        <TrendingUp className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-[#1E293B] gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenBalanceModal(account, 'adjust')}
+                      className="text-left group/res"
+                      title="Clique para ajustar saldo da reserva"
+                    >
+                      <span className="text-[10px] text-[#94A3B8] block">Saldo Protegido</span>
+                      <span className="text-base font-extrabold text-[#FACC15] group-hover/res:underline tabular-nums">
+                        {formatCurrency(account.current_balance)}
+                      </span>
+                    </button>
+
+                    {firstOperational && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTransferModalState({
+                              isOpen: true,
+                              fromId: firstOperational.id,
+                              toId: account.id,
+                              title: `Aportar em ${account.name}`,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#FACC15]/15 hover:bg-[#FACC15]/25 text-[#FACC15] border border-[#FACC15]/30 rounded-lg text-[11px] font-bold transition"
+                        >
+                          <ArrowUpRight className="w-3 h-3" />
+                          Aportar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTransferModalState({
+                              isOpen: true,
+                              fromId: account.id,
+                              toId: firstOperational.id,
+                              title: `Resgatar de ${account.name}`,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#151D30] hover:bg-[#1E293B] text-[#F8FAFC] border border-[#1E293B] rounded-lg text-[11px] font-semibold transition"
+                        >
+                          <ArrowDownLeft className="w-3 h-3" />
+                          Resgatar
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <TransferAccountsModal
+        isOpen={transferModalState.isOpen}
+        onClose={() => setTransferModalState({ isOpen: false })}
+        accounts={initialAccounts}
+        defaultFromId={transferModalState.fromId}
+        defaultToId={transferModalState.toId}
+        title={transferModalState.title}
+        onSuccess={() => router.refresh()}
+      />
 
       <AccountModal
         isOpen={modalOpen}

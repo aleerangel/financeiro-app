@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { X, TrendingUp } from 'lucide-react';
+import { X, TrendingUp, ShieldCheck } from 'lucide-react';
 import { AccountType, AccountYieldType } from '@/types/database';
 import { AccountWithBalance, createAccount, updateAccount } from '@/lib/actions/accounts';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
@@ -48,6 +48,14 @@ function AccountModalDialog({ accountToEdit, onClose }: DialogProps) {
   const [yieldRate, setYieldRate] = useState<string>(
     accountToEdit?.yield_rate ? String(accountToEdit.yield_rate) : '100'
   );
+  const [isEmergencyReserve, setIsEmergencyReserve] = useState<boolean>(
+    Boolean(accountToEdit?.is_emergency_reserve)
+  );
+  const [emergencyTarget, setEmergencyTarget] = useState<string>(() =>
+    accountToEdit?.emergency_target_amount
+      ? numberToCurrencyInputString(Number(accountToEdit.emergency_target_amount))
+      : ''
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -75,6 +83,10 @@ function AccountModalDialog({ accountToEdit, onClose }: DialogProps) {
         yieldType === 'none'
           ? 0
           : parseFloat(yieldRate.replace(',', '.')) || 0;
+      const parsedTarget =
+        isEmergencyReserve && emergencyTarget
+          ? parseCurrencyInputToNumber(emergencyTarget)
+          : null;
 
       if (accountToEdit) {
         await updateAccount(accountToEdit.id, {
@@ -84,6 +96,8 @@ function AccountModalDialog({ accountToEdit, onClose }: DialogProps) {
           color,
           yield_type: yieldType,
           yield_rate: parsedYieldRate,
+          is_emergency_reserve: isEmergencyReserve,
+          emergency_target_amount: parsedTarget && parsedTarget > 0 ? parsedTarget : null,
         });
         toast.success('Conta atualizada com sucesso!');
       } else {
@@ -94,6 +108,8 @@ function AccountModalDialog({ accountToEdit, onClose }: DialogProps) {
           color,
           yield_type: yieldType,
           yield_rate: parsedYieldRate,
+          is_emergency_reserve: isEmergencyReserve,
+          emergency_target_amount: parsedTarget && parsedTarget > 0 ? parsedTarget : null,
         });
         toast.success('Conta criada com sucesso!');
       }
@@ -241,6 +257,43 @@ function AccountModalDialog({ accountToEdit, onClose }: DialogProps) {
                     {yieldType === 'cdi_percent' ? '% do CDI' : '% a.m.'}
                   </span>
                 </div>
+              </div>
+            )}
+          </div>
+
+          {/* Isolamento: Reserva de Emergência */}
+          <div className="p-3.5 bg-[#080B11]/70 border border-[#1E293B] rounded-2xl space-y-3">
+            <label className="flex items-start justify-between gap-3 cursor-pointer">
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-[#FACC15] mt-0.5 shrink-0" />
+                <div>
+                  <span className="text-xs font-semibold text-[#F8FAFC] block">
+                    Conta de Reserva de Emergência
+                  </span>
+                  <span className="text-[11px] text-[#94A3B8] block leading-snug mt-0.5">
+                    Não soma no saldo disponível, não entra no &ldquo;Quanto posso gastar?&rdquo; e isola rendimentos do mês.
+                  </span>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={isEmergencyReserve}
+                onChange={(e) => setIsEmergencyReserve(e.target.checked)}
+                className="mt-1 h-4 w-4 rounded border-[#1E293B] bg-[#0D121F] accent-[#FACC15] cursor-pointer shrink-0"
+              />
+            </label>
+
+            {isEmergencyReserve && (
+              <div>
+                <label className="block text-[11px] font-medium text-[#94A3B8] mb-1">
+                  Meta da Reserva (R$) — opcional
+                </label>
+                <CurrencyInput
+                  value={emergencyTarget}
+                  onChangeValue={(_, formatted) => setEmergencyTarget(formatted)}
+                  placeholder="Ex: 15.000,00"
+                  className="w-full px-3.5 py-2 rounded-xl bg-[#080B11] border border-[#1E293B] text-xs font-bold text-[#FACC15] placeholder-[#64748B] focus:outline-none focus:border-[#FACC15]/50 transition tabular-nums"
+                />
               </div>
             )}
           </div>

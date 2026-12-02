@@ -43,6 +43,7 @@ import { isBusinessTransaction } from '@/lib/business-scope-utils';
 import { useBusinessProfile } from '@/context/BusinessProfileContext';
 import { AccountWithBalance } from '@/lib/actions/accounts';
 import { calculatePendingProjectedYield } from '@/lib/account-yield-utils';
+import { getReserveAccountIdSet, isIsolatedReserveTransaction } from '@/lib/account-reserve-utils';
 import { getZonedParts, isPastMonth } from '@/lib/date-utils';
 import {
   TransactionFilterType,
@@ -241,6 +242,11 @@ export function TransactionsView({
     }
   };
 
+  const reserveAccountIds = useMemo(
+    () => getReserveAccountIdSet(initialAccounts),
+    [initialAccounts]
+  );
+
   // Cálculos consolidados do mês (Realizado vs Previsto) memoizados em passada única O(N)
   const { receivedIncome, pendingIncome, paidExpense, pendingExpense } = useMemo(() => {
     let recInc = 0;
@@ -249,6 +255,7 @@ export function TransactionsView({
     let pendExp = 0;
 
     for (const t of transactions) {
+      if (isIsolatedReserveTransaction(t, reserveAccountIds)) continue;
       const amt = Number(t.amount) || 0;
       if (t.type === 'income') {
         if (t.is_paid) recInc += amt;
@@ -265,7 +272,7 @@ export function TransactionsView({
       paidExpense: paidExp,
       pendingExpense: pendExp,
     };
-  }, [transactions]);
+  }, [transactions, reserveAccountIds]);
 
   const isPast = isPastMonth(month, year);
 

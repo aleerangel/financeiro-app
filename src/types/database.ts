@@ -23,6 +23,8 @@ export interface Account {
   color: string;
   yield_type?: AccountYieldType;
   yield_rate?: number;
+  is_emergency_reserve?: boolean;
+  emergency_target_amount?: number | null;
   created_at: string;
   updated_at: string;
 }

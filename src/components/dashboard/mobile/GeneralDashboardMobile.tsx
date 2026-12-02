@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Wallet,
@@ -8,10 +8,12 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   ChevronRight,
+  ChevronDown,
   Landmark,
   ArrowLeftRight,
   Sparkles,
   Clock,
+  ShieldCheck,
 } from 'lucide-react';
 import { AccountWithBalance } from '@/lib/actions/accounts';
 import { CreditCardWithUsage } from '@/lib/actions/credit-cards';
@@ -20,6 +22,11 @@ import { GeneralDashboardData } from '@/lib/actions/dashboard';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { useMobileNavigation } from '@/context/MobileNavigationContext';
 import { WalletInvoiceCard } from '@/components/cards/WalletInvoiceCard';
+import {
+  splitOperationalAndReserveAccounts,
+  getReserveAccountIdSet,
+  isIsolatedReserveTransaction,
+} from '@/lib/account-reserve-utils';
 
 export interface GeneralDashboardMobileProps {
   generalData?: GeneralDashboardData;
@@ -43,25 +50,38 @@ export function GeneralDashboardMobile({
   onEditBalance,
 }: GeneralDashboardMobileProps) {
   const { showValues } = useMobileNavigation();
+  const [showReserveDetails, setShowReserveDetails] = useState(false);
 
-  const totalBalance = accounts.reduce(
-    (sum, acc) => sum + Number(acc.current_balance || 0),
-    0
+  const {
+    operationalAccounts,
+    reserveAccounts,
+    operationalBalance,
+    reserveBalance,
+    reserveTarget,
+    reserveProgressPct,
+  } = useMemo(() => splitOperationalAndReserveAccounts(accounts), [accounts]);
+
+  const reserveAccountIds = useMemo(() => getReserveAccountIdSet(accounts), [accounts]);
+  const operationalTransactions = useMemo(
+    () => transactions.filter((t) => !isIsolatedReserveTransaction(t, reserveAccountIds)),
+    [transactions, reserveAccountIds]
   );
 
-  // Rendimentos ganhos acumulados no mês
-  const totalYieldMonth = accounts.reduce(
+  const totalBalance = operationalBalance;
+
+  // Rendimentos ganhos acumulados no mês (apenas contas operacionais)
+  const totalYieldMonth = operationalAccounts.reduce(
     (sum, acc) => sum + Number(acc.total_yield_current_month || 0),
     0
   );
 
-  const receivedIncome = transactions
+  const receivedIncome = operationalTransactions
     .filter((t) => t.type === 'income' && t.is_paid)
     .reduce((acc, curr) => acc + Number(curr.amount), 0);
 
   const pendingIncomeTransactions = useMemo(() => {
-    return transactions.filter((t) => t.type === 'income' && !t.is_paid);
-  }, [transactions]);
+    return operationalTransactions.filter((t) => t.type === 'income' && !t.is_paid);
+  }, [operationalTransactions]);
 
   const pendingIncome = useMemo(() => {
     return pendingIncomeTransactions.reduce((acc, curr) => acc + Number(curr.amount), 0);
@@ -69,15 +89,15 @@ export function GeneralDashboardMobile({
 
   const pendingIncomeCount = pendingIncomeTransactions.length;
 
-  const paidExpense = transactions
+  const paidExpense = operationalTransactions
     .filter((t) => t.type === 'expense' && t.is_paid)
     .reduce((acc, curr) => acc + Number(curr.amount), 0);
 
-  const pendingExpense = transactions
+  const pendingExpense = operationalTransactions
     .filter((t) => t.type === 'expense' && !t.is_paid)
     .reduce((acc, curr) => acc + Number(curr.amount), 0);
 
-  const recentTransactions = transactions
+  const recentTransactions = operationalTransactions
     .filter((t) => !(t.recurrence_id && !t.is_paid))
     .slice(0, 5);
 
@@ -115,10 +135,10 @@ export function GeneralDashboardMobile({
             </span>
           )}
 
-          {/* Subdivisão discreta por conta quando houver mais de uma */}
-          {accounts.length > 1 && (
+          {/* Subdivisão discreta por conta operacional quando houver mais de uma */}
+          {operationalAccounts.length > 1 && (
             <div className="mt-3 pt-2.5 border-t border-[#1E293B]/60 space-y-1.5">
-              {accounts.map((acc) => (
+              {operationalAccounts.map((acc) => (
                 <div
                   key={acc.id}
                   className="flex items-center justify-between text-xs text-[#94A3B8]"
@@ -148,6 +168,54 @@ export function GeneralDashboardMobile({
               ))}
             </div>
           )}
+
+          {/* Indicador Discreto / Colapsável da Reserva de Emergência */}
+          {reserveAccounts.length > 0 && (
+            <div className="mt-3 pt-2.5 border-t border-[#1E293B]/60">
+              <button
+                type="button"
+                onClick={() => setShowReserveDetails((prev) => !prev)}
+                className="w-full flex items-center justify-between text-xs text-[#94A3B8] hover:text-[#F8FAFC] transition"
+              >
+                <span className="flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#FACC15]" />
+                  <span>Reserva de emergência</span>
+                </span>
+                <span className="flex items-center gap-1 font-bold text-[#FACC15] tabular-nums">
+                  {formatHidden(formatCurrency(reserveBalance))}
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform ${showReserveDetails ? 'rotate-180' : ''}`}
+                  />
+                </span>
+              </button>
+              {showReserveDetails && (
+                <div className="mt-2 p-2.5 rounded-xl bg-[#080B11] border border-[#1E293B] space-y-1.5 text-[11px]">
+                  <div className="flex items-center justify-between text-[#94A3B8]">
+                    <span>Isolada do saldo disponível</span>
+                    {reserveTarget > 0 && (
+                      <span className="text-[#FACC15] font-semibold tabular-nums">
+                        {reserveProgressPct}% da meta
+                      </span>
+                    )}
+                  </div>
+                  {reserveTarget > 0 && (
+                    <div className="w-full h-1.5 bg-[#1E293B] rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#FACC15] rounded-full"
+                        style={{ width: `${reserveProgressPct}%` }}
+                      />
+                    </div>
+                  )}
+                  <Link
+                    href="/contas"
+                    className="block text-right text-[#FACC15] font-semibold"
+                  >
+                    Aportar / Resgatar →
+                  </Link>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Atalhos Rápidos Touch (estilo pílulas) */}
@@ -171,7 +239,7 @@ export function GeneralDashboardMobile({
             className="flex items-center gap-1.5 px-3 py-1.5 bg-[#151D30] hover:bg-[#1B253D] border border-[#1E293B] text-[#F8FAFC] rounded-full text-xs font-semibold shrink-0 transition-colors"
           >
             <Landmark className="w-3.5 h-3.5 text-blue-400" />
-            Bancos ({accounts.length})
+            Bancos ({operationalAccounts.length})
           </Link>
         </div>
       </div>

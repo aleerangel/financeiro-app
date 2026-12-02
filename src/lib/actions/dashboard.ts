@@ -26,6 +26,10 @@ import {
   calculateProductGrowth,
   getProductGrowthCutoffDay,
 } from '@/lib/product-growth-utils';
+import {
+  getReserveAccountIdSet,
+  isIsolatedReserveTransaction,
+} from '@/lib/account-reserve-utils';
 
 export interface BusinessPeriodStat {
   label: string; // Ex: 'Jan', '01-07', 'Seg'
@@ -1122,6 +1126,7 @@ export async function getGeneralDashboardData(
     { data: amortizationsData },
     { data: paidInvoicesData },
     { data: priorBalanceData, error: priorBalanceError },
+    { data: userAccountsMeta, error: userAccountsMetaError },
   ] = await Promise.all([
     fetchAllPages<GeneralTxRow>((from, to) =>
       supabase
@@ -1164,7 +1169,17 @@ export async function getGeneralDashboardData(
     ),
     // Saldo acumulado anterior ao período, calculado no banco
     supabase.rpc('get_account_prior_balance', { p_before: queryStartDate }),
+    // Metadados das contas para isolar Reservas de Emergência
+    supabase
+      .from('accounts')
+      .select('id, initial_balance, is_emergency_reserve')
+      .eq('user_id', user.id),
   ]);
+
+  let reserveAccountIds = new Set<string>();
+  if (!userAccountsMetaError && userAccountsMeta) {
+    reserveAccountIds = getReserveAccountIdSet(userAccountsMeta);
+  }
 
   if (txError) console.error('Erro ao buscar transações:', txError);
   if (salesError) console.error('Erro ao buscar vendas:', salesError);
@@ -1197,7 +1212,8 @@ export async function getGeneralDashboardData(
   if (txData) {
     for (const t of txData) {
       const isBalanceAdjustment = (t.notes || '').includes('[Ajuste de Saldo]');
-      if (!isBalanceAdjustment) {
+      const isReserveIsolated = isIsolatedReserveTransaction(t, reserveAccountIds);
+      if (!isBalanceAdjustment && !isReserveIsolated) {
         operationalTxs.push(t);
       }
 
@@ -1209,8 +1225,8 @@ export async function getGeneralDashboardData(
 
       const amt = Number(t.amount) || 0;
 
-      // Movimentação de saldo bancário inclui ajustes de saldo na data em que ocorreram
-      if (t.account_id) {
+      // Movimentação de saldo bancário operacional ignora contas de Reserva de Emergência
+      if (t.account_id && !reserveAccountIds.has(t.account_id)) {
         const signedAmt = t.type === 'income' ? amt : -amt;
         accountDeltasByDate.set(
           effectiveDate,
@@ -1218,8 +1234,8 @@ export async function getGeneralDashboardData(
         );
       }
 
-      // Totais de receitas e despesas operacionais ignoram ajustes internos de saldo
-      if (!isBalanceAdjustment) {
+      // Totais de receitas e despesas operacionais ignoram ajustes internos, transferências e contas de reserva
+      if (!isBalanceAdjustment && !isReserveIsolated) {
         const cur = txByDate.get(effectiveDate) || { income: 0, expense: 0 };
         if (t.type === 'income') cur.income += amt;
         else if (t.type === 'expense') cur.expense += amt;
@@ -1244,18 +1260,18 @@ export async function getGeneralDashboardData(
       supabase.from('accounts').select('id, initial_balance').eq('user_id', user.id),
       supabase
         .from('transactions')
-        .select('amount, type, paid_at, due_date, transaction_date')
+        .select('amount, type, account_id, paid_at, due_date, transaction_date')
         .eq('user_id', user.id)
         .eq('is_paid', true)
         .not('account_id', 'is', null)
         .lt('due_date', queryStartDate),
     ]);
 
-    basePriorBalance = (accountsData || []).reduce(
-      (acc, a) => acc + (Number(a.initial_balance) || 0),
-      0
-    );
+    basePriorBalance = (accountsData || [])
+      .filter((a) => !reserveAccountIds.has(a.id))
+      .reduce((acc, a) => acc + (Number(a.initial_balance) || 0), 0);
     for (const t of priorTxData || []) {
+      if (t.account_id && reserveAccountIds.has(t.account_id)) continue;
       const effectiveDate = t.paid_at
         ? getZonedYMD(t.paid_at)
         : t.due_date || t.transaction_date || '';

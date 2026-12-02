@@ -12,6 +12,7 @@ import {
 import { getOrCreateInvestimentosCategory } from '@/lib/actions/categories';
 import { getZonedParts, getTodayYMD } from '@/lib/date-utils';
 import { applyScopeToNotes } from '@/lib/business-scope-utils';
+import { TRANSFER_TAG } from '@/lib/account-reserve-utils';
 
 export interface AccountWithBalance extends Account {
   current_balance: number;
@@ -30,12 +31,22 @@ export async function getAccounts(): Promise<AccountWithBalance[]> {
     throw new Error('Não autenticado');
   }
 
-  // Busca as contas com seleção explícita de colunas
-  const { data: accounts, error: accountsError } = await supabase
+  // Busca as contas com seleção explícita de colunas (com fallback caso reserva de emergência não esteja migrada)
+  let { data: accounts, error: accountsError } = await supabase
     .from('accounts')
-    .select('id, user_id, name, type, color, initial_balance, yield_type, yield_rate, created_at, updated_at')
+    .select('id, user_id, name, type, color, initial_balance, yield_type, yield_rate, is_emergency_reserve, emergency_target_amount, created_at, updated_at')
     .eq('user_id', user.id)
     .order('created_at', { ascending: true });
+
+  if (accountsError && accountsError.message?.includes('emergency')) {
+    const retry = await supabase
+      .from('accounts')
+      .select('id, user_id, name, type, color, initial_balance, yield_type, yield_rate, created_at, updated_at')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: true });
+    accounts = retry.data as typeof accounts;
+    accountsError = retry.error;
+  }
 
   if (accountsError || !accounts) {
     console.error('Erro ao buscar contas:', accountsError);
@@ -145,6 +156,8 @@ export async function createAccount(formData: {
   color?: string;
   yield_type?: AccountYieldType;
   yield_rate?: number;
+  is_emergency_reserve?: boolean;
+  emergency_target_amount?: number | null;
 }) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -159,17 +172,25 @@ export async function createAccount(formData: {
     color: formData.color || '#3b82f6',
   };
 
+  const fullRow = {
+    ...baseRow,
+    ...(formData.yield_type ? { yield_type: formData.yield_type } : {}),
+    ...(formData.yield_rate !== undefined ? { yield_rate: formData.yield_rate } : {}),
+    ...(formData.is_emergency_reserve !== undefined
+      ? { is_emergency_reserve: formData.is_emergency_reserve }
+      : {}),
+    ...(formData.emergency_target_amount !== undefined
+      ? { emergency_target_amount: formData.emergency_target_amount }
+      : {}),
+  };
+
   let { data, error } = await supabase
     .from('accounts')
-    .insert({
-      ...baseRow,
-      ...(formData.yield_type ? { yield_type: formData.yield_type } : {}),
-      ...(formData.yield_rate !== undefined ? { yield_rate: formData.yield_rate } : {}),
-    })
+    .insert(fullRow)
     .select()
     .single();
 
-  if (error && error.message?.includes('yield_')) {
+  if (error && (error.message?.includes('yield_') || error.message?.includes('emergency'))) {
     const retry = await supabase.from('accounts').insert(baseRow).select().single();
     data = retry.data;
     error = retry.error;
@@ -194,6 +215,8 @@ export async function updateAccount(
     color?: string;
     yield_type?: AccountYieldType;
     yield_rate?: number;
+    is_emergency_reserve?: boolean;
+    emergency_target_amount?: number | null;
   }
 ) {
   const supabase = await createClient();
@@ -214,6 +237,12 @@ export async function updateAccount(
     ...baseUpdates,
     ...(formData.yield_type !== undefined ? { yield_type: formData.yield_type } : {}),
     ...(formData.yield_rate !== undefined ? { yield_rate: formData.yield_rate } : {}),
+    ...(formData.is_emergency_reserve !== undefined
+      ? { is_emergency_reserve: formData.is_emergency_reserve }
+      : {}),
+    ...(formData.emergency_target_amount !== undefined
+      ? { emergency_target_amount: formData.emergency_target_amount }
+      : {}),
   };
 
   let { error } = await supabase
@@ -222,7 +251,7 @@ export async function updateAccount(
     .eq('id', id)
     .eq('user_id', user.id);
 
-  if (error && error.message?.includes('yield_')) {
+  if (error && (error.message?.includes('yield_') || error.message?.includes('emergency'))) {
     const retry = await supabase
       .from('accounts')
       .update(baseUpdates)
@@ -396,6 +425,107 @@ export async function updateAccountBalance(id: string, newBalance: number) {
     if (txError) {
       throw new Error(txError.message);
     }
+  }
+
+  revalidatePath('/contas');
+  revalidatePath('/transacoes');
+  revalidatePath('/dashboard');
+}
+
+export async function transferBetweenAccounts(input: {
+  fromAccountId: string;
+  toAccountId: string;
+  amount: number;
+  date?: string;
+  description?: string;
+}) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+
+  if (!user) throw new Error('Não autenticado');
+  if (!input.fromAccountId || !input.toAccountId) {
+    throw new Error('Selecione a conta de origem e a conta de destino.');
+  }
+  if (input.fromAccountId === input.toAccountId) {
+    throw new Error('As contas de origem e destino devem ser diferentes.');
+  }
+
+  const amount = Math.round(Number(input.amount) * 100) / 100;
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new Error('O valor da transferência deve ser maior que zero.');
+  }
+
+  const { data: userAccounts, error: accError } = await supabase
+    .from('accounts')
+    .select('id, name')
+    .eq('user_id', user.id)
+    .in('id', [input.fromAccountId, input.toAccountId]);
+
+  if (accError || !userAccounts || userAccounts.length < 2) {
+    throw new Error('Contas inválidas para transferência.');
+  }
+
+  const fromAcc = userAccounts.find((a) => a.id === input.fromAccountId);
+  const toAcc = userAccounts.find((a) => a.id === input.toAccountId);
+  const dateStr = input.date || getTodayYMD();
+  const paidAtIso = `${dateStr}T12:00:00.000Z`;
+  const customDesc = input.description?.trim();
+  const noteText = `${TRANSFER_TAG} ${fromAcc?.name || 'Origem'} → ${toAcc?.name || 'Destino'}`;
+
+  const rows = [
+    {
+      user_id: user.id,
+      description: customDesc || `Transferência para ${toAcc?.name || 'Conta'}`,
+      amount,
+      type: 'expense' as const,
+      payment_method: 'transfer' as const,
+      transaction_date: dateStr,
+      due_date: dateStr,
+      category_id: null,
+      account_id: input.fromAccountId,
+      credit_card_id: null,
+      installment_group_id: null,
+      current_installment: 1,
+      total_installments: 1,
+      is_paid: true,
+      paid_at: paidAtIso,
+      notes: noteText,
+      scope: 'personal',
+    },
+    {
+      user_id: user.id,
+      description: customDesc || `Transferência de ${fromAcc?.name || 'Conta'}`,
+      amount,
+      type: 'income' as const,
+      payment_method: 'transfer' as const,
+      transaction_date: dateStr,
+      due_date: dateStr,
+      category_id: null,
+      account_id: input.toAccountId,
+      credit_card_id: null,
+      installment_group_id: null,
+      current_installment: 1,
+      total_installments: 1,
+      is_paid: true,
+      paid_at: paidAtIso,
+      notes: noteText,
+      scope: 'personal',
+    },
+  ];
+
+  let { error: txError } = await supabase.from('transactions').insert(rows);
+
+  if (txError && txError.message?.includes('scope')) {
+    const fallbackRows = rows.map(({ scope: _s, ...rest }) => {
+      void _s;
+      return rest;
+    });
+    const retry = await supabase.from('transactions').insert(fallbackRows);
+    txError = retry.error;
+  }
+
+  if (txError) {
+    throw new Error(txError.message);
   }
 
   revalidatePath('/contas');
