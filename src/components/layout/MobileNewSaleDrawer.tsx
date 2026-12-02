@@ -279,7 +279,7 @@ function MobileNewSaleDrawerDialog() {
 
       const targetClient = clients.find((c) => c.id === finalClientId);
       const saleForReceipt: Sale = {
-        id: createdSale?.id || `sale-${Date.now()}`,
+        id: createdSale?.id || `sale-${getTodayYMD()}`,
         user_id: '',
         client_id: finalClientId,
         client_name: finalClientName,

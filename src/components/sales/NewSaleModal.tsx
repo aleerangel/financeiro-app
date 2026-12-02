@@ -355,7 +355,7 @@ export function NewSaleModal({
 
       // Cria objeto representativo da venda para emissão imediata de nota se desejado
       const saleForReceipt: Sale = {
-        id: createdSale?.id || `sale-${Date.now()}`,
+        id: createdSale?.id || `sale-${saleDate}`,
         user_id: '',
         client_id: finalClientId,
         client_name: finalClientName,
