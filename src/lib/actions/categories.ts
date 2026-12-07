@@ -249,19 +249,27 @@ export async function getOrCreateBusinessIncomeCategory(
   const targetColor = suggestedIncome?.color || '#10b981';
 
   // 1. Procura categoria de receita existente para este negócio ou segmento
+  // (evita vincular "Barbearia" quando o segmento configurado for outro, como oficina)
   const safeSearchName = sanitizePostgrestFilterTerm(targetCategoryName);
   const nameFilter = safeSearchName ? `name.ilike.%${safeSearchName}%,` : '';
-  const { data: existing } = await supabase
+  const { data: existingList } = await supabase
     .from('categories')
-    .select('id')
+    .select('id, name')
     .eq('user_id', userId)
     .eq('type', 'income')
-    .or(`${nameFilter}name.ilike.%Barbearia%,scope.eq.business`)
-    .limit(1)
-    .maybeSingle();
+    .or(
+      segment === 'barbearia'
+        ? `${nameFilter}name.ilike.%Barbearia%,scope.eq.business`
+        : `${nameFilter}scope.eq.business`
+    )
+    .limit(5);
 
-  if (existing?.id) {
-    return existing.id;
+  const validExisting = (existingList || []).find((c) =>
+    segment === 'barbearia' ? true : !c.name.toLowerCase().includes('barbearia')
+  );
+
+  if (validExisting?.id) {
+    return validExisting.id;
   }
 
   // 2. Se não existir, cria a categoria contextual para o segmento

@@ -59,7 +59,7 @@ describe('business-scope-utils', () => {
       })
     ).toEqual({
       id: 'barbearia-servicos',
-      name: 'Barbearia (Serviços)',
+      name: 'Serviços / Vendas',
       color: '#10b981',
     });
     expect(

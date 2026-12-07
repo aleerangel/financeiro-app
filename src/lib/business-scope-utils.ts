@@ -79,7 +79,7 @@ export function resolveIncomeCategoryMeta(
   if (isBusinessServiceIncome(tx)) {
     return {
       id: 'barbearia-servicos',
-      name: tx.category?.name || 'Barbearia (Serviços)',
+      name: tx.category?.name || 'Serviços / Vendas',
       color: '#10b981',
     };
   }

@@ -435,11 +435,12 @@ export function SalesView({
                 <div className="flex items-center gap-1.5">
                   <button
                     onClick={() => setReceiptSaleTarget(sale)}
-                    className="p-2 text-[#94A3B8] hover:text-[#FACC15] hover:bg-[#151D30] rounded-xl transition opacity-80 group-hover:opacity-100 cursor-pointer"
-                    title="Gerar Nota de Serviço / Venda"
-                    aria-label="Gerar Nota de Serviço"
+                    className="px-2.5 py-1.5 bg-[#FACC15]/10 hover:bg-[#FACC15]/20 border border-[#FACC15]/30 text-[#FACC15] font-bold text-xs rounded-xl transition flex items-center gap-1.5 active:scale-95 cursor-pointer"
+                    title="Visualizar ou enviar comprovante / Nota de Serviço"
+                    aria-label="Comprovante"
                   >
-                    <FileText className="w-4 h-4" />
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Comprovante</span>
                   </button>
 
                   {isPending && (

@@ -345,17 +345,16 @@ function MobileNewSaleDrawerDialog() {
 
       invalidateClientCache(['accounts', 'clients']);
 
-      toast.success('Atendimento concluído com sucesso! 💈✂️');
+      toast.success(`${salesLabel} concluído(a) com sucesso!`);
 
       if (customItems.length > 0) {
         setPromptSaveItem({
           name: customItems[0].product_name,
           price: customItems[0].unit_price,
         });
-      } else {
-        // Abre imediatamente a Nota de Serviço / Venda completa para compartilhamento do PDF ou visualização
-        setReceiptSale(saleForReceipt);
       }
+      // Abre imediatamente o Comprovante / Nota de Serviço mesmo quando houver itens avulsos
+      setReceiptSale(saleForReceipt);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Erro ao registrar atendimento';
       toast.error(msg);
@@ -995,7 +994,9 @@ function MobileNewSaleDrawerDialog() {
           isOpen={Boolean(receiptSale)}
           onClose={() => {
             setReceiptSale(null);
-            handleClose();
+            if (!promptSaveItem) {
+              handleClose();
+            }
           }}
           sale={receiptSale}
         />

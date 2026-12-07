@@ -89,6 +89,18 @@ export function TransactionsView({
   const { confirm } = useConfirm();
   const { month, year, formattedMonth, prevMonth, nextMonth } = useDateContext();
   const { hasBusiness, businessName, profile } = useBusinessProfile();
+
+  const getDisplayCategoryName = (t: Transaction) => {
+    const rawName = t.category?.name;
+    if (!rawName) return 'Sem Categoria';
+    if (
+      profile.segment !== 'barbearia' &&
+      rawName.toLowerCase().includes('barbearia')
+    ) {
+      return hasBusiness ? businessName : 'Serviços';
+    }
+    return rawName;
+  };
   const isInitialMount = useRef(true);
   const [transactions, setTransactions] = useState<Transaction[]>(
     initialTransactions || []
@@ -416,7 +428,7 @@ export function TransactionsView({
 
             <div className="flex items-center gap-2 text-xs text-zinc-400 mt-0.5 flex-wrap">
               <span className="inline-flex items-center font-medium text-zinc-300">
-                {t.category?.name || 'Sem Categoria'}
+                {getDisplayCategoryName(t)}
               </span>
               <span>•</span>
               <span>
@@ -568,7 +580,7 @@ export function TransactionsView({
             )}
 
             <span className="inline-flex items-center font-medium text-zinc-300 truncate max-w-[120px]">
-              <span className="truncate">{t.category?.name || 'Sem Categoria'}</span>
+              <span className="truncate">{getDisplayCategoryName(t)}</span>
             </span>
 
             <span>•</span>
