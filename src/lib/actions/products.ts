@@ -2,7 +2,12 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
-import { Product, ProductType } from '@/types/database';
+import { BusinessSegment, Product, ProductType } from '@/types/database';
+import {
+  getSegmentConfig,
+  LEGACY_BARBERSHOP_DEFAULT_NAMES,
+} from '@/lib/business-presets';
+import { getBusinessProfile } from '@/lib/actions/business-profile';
 
 export interface ServiceProductInput {
   product_id: string;
@@ -19,6 +24,35 @@ export interface CreateProductInput {
   service_products?: ServiceProductInput[];
   icon?: string;
   color?: string;
+}
+
+export async function syncSegmentDefaultProducts(
+  userId: string,
+  segment: BusinessSegment
+): Promise<Product[]> {
+  const supabase = await createClient();
+  const cfg = getSegmentConfig(segment);
+  const rows = cfg.suggestedServices.map((s) => ({
+    user_id: userId,
+    name: s.name,
+    type: s.type,
+    default_price: s.default_price,
+    icon: s.icon,
+    color: s.color,
+    active: true,
+  }));
+
+  const { data: inserted, error: insertError } = await supabase
+    .from('products')
+    .insert(rows)
+    .select();
+
+  if (insertError) {
+    console.error('Erro ao criar serviços sugeridos do segmento:', insertError);
+    return [];
+  }
+
+  return (inserted as Product[]) || [];
 }
 
 export async function getProducts(includeInactive: boolean = false): Promise<Product[]> {
@@ -60,22 +94,40 @@ export async function getProducts(includeInactive: boolean = false): Promise<Pro
     return [];
   }
 
-  // Seed automático dos serviços essenciais de barbearia se o usuário ainda não tiver nenhum
-  if (!products || products.length === 0) {
-    const defaultServices = [
-      { user_id: user.id, name: 'Corte', type: 'service', default_price: 35.00, icon: 'scissors', color: '#3b82f6', active: true },
-      { user_id: user.id, name: 'Barba', type: 'service', default_price: 25.00, icon: 'sparkles', color: '#8b5cf6', active: true },
-      { user_id: user.id, name: 'Sobrancelha', type: 'service', default_price: 15.00, icon: 'eye', color: '#10b981', active: true },
-      { user_id: user.id, name: 'Bigode', type: 'service', default_price: 10.00, icon: 'smile', color: '#f59e0b', active: true },
-    ];
+  // Verifica o segmento configurado para evitar exibir serviços padrão de barbearia em outros segmentos
+  const profile = await getBusinessProfile();
+  const activeProducts = ((products as Product[]) || []).filter((p) => p.active !== false);
 
-    const { data: inserted, error: insertError } = await supabase
+  // Migração automática para contas legadas: se mudou de barbearia para outro segmento
+  // e os únicos itens ativos ainda são os 4 padrões legados (Corte, Barba, Sobrancelha, Bigode),
+  // arquiva os legados e cria os serviços sugeridos do novo segmento.
+  if (
+    profile.segment !== 'barbearia' &&
+    activeProducts.length > 0 &&
+    activeProducts.every(
+      (p) =>
+        p.type === 'service' &&
+        LEGACY_BARBERSHOP_DEFAULT_NAMES.includes(p.name)
+    )
+  ) {
+    const legacyIds = activeProducts.map((p) => p.id);
+    await supabase
       .from('products')
-      .insert(defaultServices)
-      .select();
+      .update({ active: false })
+      .eq('user_id', user.id)
+      .in('id', legacyIds);
 
-    if (!insertError && inserted) {
-      return inserted as Product[];
+    const seeded = await syncSegmentDefaultProducts(user.id, profile.segment);
+    if (seeded.length > 0) {
+      return seeded;
+    }
+  }
+
+  // Seed automático contextualizado por segmento se o usuário ainda não tiver nenhum item ativo
+  if (!products || products.length === 0) {
+    const seeded = await syncSegmentDefaultProducts(user.id, profile.segment);
+    if (seeded.length > 0) {
+      return seeded;
     }
   }
 

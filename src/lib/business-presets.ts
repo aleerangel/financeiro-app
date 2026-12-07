@@ -8,6 +8,21 @@ export interface SuggestedCategory {
   scope: 'business';
 }
 
+export interface SuggestedService {
+  name: string;
+  type: 'service' | 'product';
+  default_price: number;
+  icon: string;
+  color: string;
+}
+
+export const LEGACY_BARBERSHOP_DEFAULT_NAMES = [
+  'Corte',
+  'Barba',
+  'Sobrancelha',
+  'Bigode',
+];
+
 export interface SegmentConfig {
   id: BusinessSegment;
   label: string;
@@ -17,6 +32,7 @@ export interface SegmentConfig {
   newSaleActionLabel: string;
   defaultCycleDays: number;
   suggestedCategories: SuggestedCategory[];
+  suggestedServices: SuggestedService[];
 }
 
 export const SEGMENTS_CONFIG: Record<BusinessSegment, SegmentConfig> = {
@@ -31,6 +47,12 @@ export const SEGMENTS_CONFIG: Record<BusinessSegment, SegmentConfig> = {
     suggestedCategories: [
       { name: 'Barbearia', type: 'income', icon: 'scissors', color: '#10b981', scope: 'business' },
       { name: 'Insumos & Barbearia', type: 'expense', icon: 'scissors', color: '#f59e0b', scope: 'business' },
+    ],
+    suggestedServices: [
+      { name: 'Corte', type: 'service', default_price: 35, icon: 'scissors', color: '#3b82f6' },
+      { name: 'Barba', type: 'service', default_price: 25, icon: 'sparkles', color: '#8b5cf6' },
+      { name: 'Sobrancelha', type: 'service', default_price: 15, icon: 'eye', color: '#10b981' },
+      { name: 'Bigode', type: 'service', default_price: 10, icon: 'smile', color: '#f59e0b' },
     ],
   },
   beleza_estetica: {
@@ -47,6 +69,11 @@ export const SEGMENTS_CONFIG: Record<BusinessSegment, SegmentConfig> = {
       { name: 'Insumos & Descartáveis', type: 'expense', icon: 'scissors', color: '#f59e0b', scope: 'business' },
       { name: 'Equipamentos & Manutenção', type: 'expense', icon: 'wrench', color: '#ef4444', scope: 'business' },
     ],
+    suggestedServices: [
+      { name: 'Atendimento / Sessão', type: 'service', default_price: 80, icon: 'sparkles', color: '#10b981' },
+      { name: 'Procedimento Completo', type: 'service', default_price: 150, icon: 'sparkles', color: '#3b82f6' },
+      { name: 'Manutenção', type: 'service', default_price: 60, icon: 'scissors', color: '#8b5cf6' },
+    ],
   },
   servicos_manutencao: {
     id: 'servicos_manutencao',
@@ -61,6 +88,12 @@ export const SEGMENTS_CONFIG: Record<BusinessSegment, SegmentConfig> = {
       { name: 'Venda de Peças & Componentes', type: 'income', icon: 'package', color: '#06b6d4', scope: 'business' },
       { name: 'Peças & Materiais Aplicados', type: 'expense', icon: 'cog', color: '#f59e0b', scope: 'business' },
       { name: 'Ferramentas & Equipamentos', type: 'expense', icon: 'hammer', color: '#ef4444', scope: 'business' },
+    ],
+    suggestedServices: [
+      { name: 'Mão de Obra / Revisão', type: 'service', default_price: 150, icon: 'wrench', color: '#3b82f6' },
+      { name: 'Diagnóstico Técnico', type: 'service', default_price: 80, icon: 'wrench', color: '#10b981' },
+      { name: 'Troca de Peça', type: 'service', default_price: 120, icon: 'cog', color: '#f59e0b' },
+      { name: 'Manutenção Preventiva', type: 'service', default_price: 200, icon: 'hammer', color: '#8b5cf6' },
     ],
   },
   saude_consultorio: {
@@ -77,6 +110,11 @@ export const SEGMENTS_CONFIG: Record<BusinessSegment, SegmentConfig> = {
       { name: 'Materiais Clínicos & Descartáveis', type: 'expense', icon: 'clipboard', color: '#f59e0b', scope: 'business' },
       { name: 'Cursos & Atualização Profissional', type: 'expense', icon: 'book-open', color: '#8b5cf6', scope: 'business' },
     ],
+    suggestedServices: [
+      { name: 'Consulta', type: 'service', default_price: 180, icon: 'activity', color: '#10b981' },
+      { name: 'Retorno', type: 'service', default_price: 100, icon: 'activity', color: '#3b82f6' },
+      { name: 'Procedimento', type: 'service', default_price: 250, icon: 'heart', color: '#8b5cf6' },
+    ],
   },
   aulas_treinamento: {
     id: 'aulas_treinamento',
@@ -91,6 +129,11 @@ export const SEGMENTS_CONFIG: Record<BusinessSegment, SegmentConfig> = {
       { name: 'Planos & Mensalidades de Alunos', type: 'income', icon: 'repeat', color: '#06b6d4', scope: 'business' },
       { name: 'Aluguel de Espaço / Quadra / Estúdio', type: 'expense', icon: 'home', color: '#f59e0b', scope: 'business' },
       { name: 'Equipamentos & Acessórios', type: 'expense', icon: 'dumbbell', color: '#ef4444', scope: 'business' },
+    ],
+    suggestedServices: [
+      { name: 'Aula Avulsa', type: 'service', default_price: 80, icon: 'graduation-cap', color: '#3b82f6' },
+      { name: 'Sessão Personal', type: 'service', default_price: 120, icon: 'dumbbell', color: '#10b981' },
+      { name: 'Avaliação', type: 'service', default_price: 100, icon: 'clipboard', color: '#8b5cf6' },
     ],
   },
   comercio_geral: {
@@ -107,6 +150,10 @@ export const SEGMENTS_CONFIG: Record<BusinessSegment, SegmentConfig> = {
       { name: 'Mercadorias para Revenda', type: 'expense', icon: 'package', color: '#f59e0b', scope: 'business' },
       { name: 'Embalagens & Entregas', type: 'expense', icon: 'truck', color: '#f97316', scope: 'business' },
     ],
+    suggestedServices: [
+      { name: 'Venda de Produto', type: 'product', default_price: 50, icon: 'shopping-bag', color: '#10b981' },
+      { name: 'Prestação de Serviço', type: 'service', default_price: 100, icon: 'briefcase', color: '#3b82f6' },
+    ],
   },
   outro: {
     id: 'outro',
@@ -119,6 +166,10 @@ export const SEGMENTS_CONFIG: Record<BusinessSegment, SegmentConfig> = {
     suggestedCategories: [
       { name: 'Receitas do Negócio', type: 'income', icon: 'briefcase', color: '#10b981', scope: 'business' },
       { name: 'Custos Operacionais', type: 'expense', icon: 'tag', color: '#f59e0b', scope: 'business' },
+    ],
+    suggestedServices: [
+      { name: 'Serviço / Atendimento', type: 'service', default_price: 100, icon: 'briefcase', color: '#3b82f6' },
+      { name: 'Consultoria / Hora Técnica', type: 'service', default_price: 150, icon: 'briefcase', color: '#10b981' },
     ],
   },
 };

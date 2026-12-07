@@ -8,6 +8,7 @@ import {
   getSegmentConfig,
   resolveBusinessProfile,
   DEFAULT_BUSINESS_PROFILE,
+  LEGACY_BARBERSHOP_DEFAULT_NAMES,
 } from '@/lib/business-presets';
 import { isValidCNPJ, formatCNPJ, cleanCNPJ } from '@/lib/cnpj-utils';
 
@@ -131,8 +132,19 @@ export async function saveBusinessProfile(input: SaveBusinessProfileInput): Prom
     throw new Error(error?.message || 'Erro ao salvar perfil do negócio.');
   }
 
+  // Se o segmento mudou para algo diferente de barbearia, arquiva os 4 serviços padrão legados de barbearia
+  if (input.segment !== 'barbearia') {
+    await supabase
+      .from('products')
+      .update({ active: false })
+      .eq('user_id', user.id)
+      .eq('type', 'service')
+      .in('name', LEGACY_BARBERSHOP_DEFAULT_NAMES);
+  }
+
   revalidatePath('/dashboard');
   revalidatePath('/vendas');
+  revalidatePath('/produtos');
   revalidatePath('/clientes');
   revalidatePath('/configuracoes');
 

@@ -15,6 +15,7 @@ import {
 import { BusinessSegment } from '@/types/database';
 import { SEGMENTS_CONFIG } from '@/lib/business-presets';
 import { saveBusinessProfile } from '@/lib/actions/business-profile';
+import { invalidateClientCache } from '@/lib/client-cache';
 import { useBusinessProfile } from '@/context/BusinessProfileContext';
 import { formatCNPJ, isValidCNPJ } from '@/lib/cnpj-utils';
 import { PixKeyType, PIX_KEY_LABELS, BusinessMessageSettings } from '@/lib/whatsapp-templates';
@@ -140,6 +141,7 @@ export function BusinessSettingsModal({
       }
 
       setProfile(updated);
+      invalidateClientCache(['products']);
       toast.success('Configurações do negócio salvas com sucesso!');
       if (onSaved) onSaved();
       onClose();
