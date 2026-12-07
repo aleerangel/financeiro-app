@@ -35,6 +35,7 @@ import { createSale, CreateSaleItemInput } from '@/lib/actions/sales';
 import { saveClientSubscription } from '@/lib/actions/subscriptions';
 import { ClientModal } from '@/components/clients/ClientModal';
 import { SaleCreditReceiptModal } from '@/components/fiados/SaleCreditReceiptModal';
+import { SegmentCatalogSetupCard } from '@/components/products/SegmentCatalogSetupCard';
 import { formatCurrency } from '@/lib/utils';
 import { getTodayYMD } from '@/lib/date-utils';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
@@ -55,6 +56,7 @@ function MobileNewSaleDrawerDialog() {
 
   const [products, setProducts] = useState<Product[]>([]);
   const [loadingProducts, setLoadingProducts] = useState<boolean>(true);
+  const [dismissedCatalogSetup, setDismissedCatalogSetup] = useState<boolean>(false);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [clients, setClients] = useState<SimpleClient[]>([]);
   const [loadingClients, setLoadingClients] = useState<boolean>(true);
@@ -472,6 +474,25 @@ function MobileNewSaleDrawerDialog() {
                     </div>
                   ))}
                 </div>
+              ) : products.length === 0 && !dismissedCatalogSetup ? (
+                <SegmentCatalogSetupCard
+                  segment={profile.segment}
+                  onApplied={(created) => setProducts(created)}
+                  onSkip={() => setDismissedCatalogSetup(true)}
+                />
+              ) : products.length === 0 ? (
+                <div className="p-3 rounded-xl border border-dashed border-[#1E293B] bg-[#080B11]/50 text-center space-y-1.5">
+                  <p className="text-xs text-[#94A3B8]">
+                    Nenhum serviço fixo no catálogo ainda. Adicione um item avulso abaixo ou restaure as sugestões.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setDismissedCatalogSetup(false)}
+                    className="text-xs font-semibold text-[#FACC15] hover:underline"
+                  >
+                    Ver sugestões do segmento
+                  </button>
+                </div>
               ) : (
                 <div className="grid grid-cols-2 gap-2">
                   {products.map((p) => {
@@ -512,7 +533,7 @@ function MobileNewSaleDrawerDialog() {
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
-                    placeholder="Nome (ex: Platinado)"
+                    placeholder="Nome do serviço ou peça"
                     value={customItemName}
                     onChange={(e) => setCustomItemName(e.target.value)}
                     className="flex-1 bg-[#0D121F] border border-[#1E293B] rounded-lg px-2.5 py-1.5 text-xs text-[#F8FAFC] placeholder:text-slate-500 focus:outline-none focus:border-[#FACC15]/50"

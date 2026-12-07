@@ -19,6 +19,7 @@ import { findExactClientMatch } from '@/lib/client-search-utils';
 import { toast } from 'sonner';
 import { ClientModal } from '@/components/clients/ClientModal';
 import { SaleCreditReceiptModal } from '@/components/fiados/SaleCreditReceiptModal';
+import { SegmentCatalogSetupCard } from '@/components/products/SegmentCatalogSetupCard';
 import { useBusinessProfile } from '@/context/BusinessProfileContext';
 
 interface NewSaleModalProps {
@@ -43,7 +44,9 @@ export function NewSaleModal({
   const initialClient = initialClientId
     ? clients.find((c) => c.id === initialClientId) || null
     : null;
-  const { businessName, salesLabel } = useBusinessProfile();
+  const { profile, businessName, salesLabel } = useBusinessProfile();
+  const [catalogProducts, setCatalogProducts] = useState<Product[]>(products);
+  const [dismissedCatalogSetup, setDismissedCatalogSetup] = useState(false);
   const [clientsList, setClientsList] = useState<Client[]>(clients);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(
     initialClient ? initialClient.id : null
@@ -499,8 +502,33 @@ export function NewSaleModal({
             <label className="block text-xs font-semibold text-[#94A3B8] mb-2 uppercase tracking-wider">
               Serviços & Produtos (Toque para adicionar)
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {products.map((p) => {
+            {catalogProducts.length === 0 && !dismissedCatalogSetup ? (
+              <div className="mb-3">
+                <SegmentCatalogSetupCard
+                  segment={profile.segment}
+                  onApplied={(created) => {
+                    setCatalogProducts(created);
+                    if (onSuccess) onSuccess();
+                  }}
+                  onSkip={() => setDismissedCatalogSetup(true)}
+                />
+              </div>
+            ) : catalogProducts.length === 0 ? (
+              <div className="mb-3 p-3 rounded-xl border border-dashed border-[#1E293B] bg-[#080B11]/50 text-center space-y-1">
+                <p className="text-xs text-[#94A3B8]">
+                  Nenhum serviço fixo cadastrado. Adicione um item avulso abaixo ou restaure as sugestões.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setDismissedCatalogSetup(false)}
+                  className="text-xs font-semibold text-[#FACC15] hover:underline"
+                >
+                  Ver sugestões do segmento
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {catalogProducts.map((p) => {
                 const isSelected = selectedItems.some((item) => item.product_id === p.id);
 
                 return (
@@ -521,7 +549,8 @@ export function NewSaleModal({
                   </button>
                 );
               })}
-            </div>
+              </div>
+            )}
 
             {/* Inserção de Item Avulso Desktop */}
             <div className="mt-3 p-3 bg-[#080B11] rounded-xl border border-[#1E293B]">
@@ -531,7 +560,7 @@ export function NewSaleModal({
               <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
                 <input
                   type="text"
-                  placeholder="Nome do item (ex: Barba Especial)"
+                  placeholder="Nome do item ou serviço"
                   value={customItemName}
                   onChange={(e) => setCustomItemName(e.target.value)}
                   className="flex-1 min-w-[180px] bg-[#0D121F] border border-[#1E293B] rounded-lg px-2.5 py-1.5 text-xs text-[#F8FAFC] placeholder-[#64748B] focus:outline-none focus:border-[#FACC15]/50"

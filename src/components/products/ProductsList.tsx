@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { useBusinessProfile } from '@/context/BusinessProfileContext';
 import { SegmentIcon } from '@/components/ui/SegmentIcon';
+import { SegmentCatalogSetupCard } from './SegmentCatalogSetupCard';
 
 const ProductModal = dynamic(
   () => import('./ProductModal').then((m) => m.ProductModal),
@@ -28,6 +29,9 @@ export function ProductsList({ initialProducts }: ProductsListProps) {
   const [productToEdit, setProductToEdit] = useState<Product | null>(null);
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+  const [dismissedSetup, setDismissedSetup] = useState(false);
+
+  const activeProductsCount = products.filter((p) => p.active).length;
 
   const handleToggle = async (prod: Product) => {
     try {
@@ -94,6 +98,19 @@ export function ProductsList({ initialProducts }: ProductsListProps) {
           Novo Item
         </button>
       </div>
+
+      {/* Sugestões iniciais para novos usuários ou contas migradas sem catálogo ativo */}
+      {activeProductsCount === 0 && !dismissedSetup && (
+        <SegmentCatalogSetupCard
+          segment={profile.segment}
+          onApplied={(created) => setProducts((prev) => [...prev, ...created])}
+          onSkip={() => setDismissedSetup(true)}
+          onCreateCustom={() => {
+            setProductToEdit(null);
+            setModalOpen(true);
+          }}
+        />
+      )}
 
       {/* Grid de Itens */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
