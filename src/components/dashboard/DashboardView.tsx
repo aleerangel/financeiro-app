@@ -102,6 +102,7 @@ const MonthlyWrappedModal = dynamic(
 
 interface DashboardMonthCache {
   transactions: Transaction[];
+  nextMonthTransactions?: Transaction[];
   businessData: BusinessDashboardData;
   generalData: GeneralDashboardData;
   accounts: AccountWithBalance[];
@@ -120,6 +121,7 @@ interface DashboardViewProps {
   initialUpcomingBills?: Transaction[];
   initialPendingReceipts?: Transaction[];
   initialTransactions?: Transaction[];
+  initialNextMonthTransactions?: Transaction[];
   initialIsMobile?: boolean;
 }
 
@@ -154,6 +156,7 @@ export function DashboardView({
   initialUpcomingBills = [],
   initialPendingReceipts = [],
   initialTransactions = [],
+  initialNextMonthTransactions = [],
   initialIsMobile = false,
 }: DashboardViewProps) {
   const { month, year, formattedMonth, prevMonth, nextMonth } = useDateContext();
@@ -175,6 +178,7 @@ export function DashboardView({
   // Deriva o modo efetivo: se o usuário não tem negócio ativo, é sempre 'general' (pessoal)
   const effectiveViewMode: 'business' | 'general' = hasBusiness ? viewMode : 'general';
   const [transactions, setTransactions] = useState<Transaction[]>(initialTransactions);
+  const [nextMonthTransactions, setNextMonthTransactions] = useState<Transaction[]>(initialNextMonthTransactions);
   const [accounts, setAccounts] = useState<AccountWithBalance[]>(initialAccounts);
   const [businessData, setBusinessData] = useState<BusinessDashboardData>(initialBusinessData);
   const [generalData, setGeneralData] = useState<GeneralDashboardData>(initialGeneralData);
@@ -199,6 +203,7 @@ export function DashboardView({
   useEffect(() => {
     cacheRef.current.set(monthKey, {
       transactions: initialTransactions,
+      nextMonthTransactions: initialNextMonthTransactions,
       businessData: initialBusinessData,
       generalData: initialGeneralData,
       accounts: initialAccounts,
@@ -219,8 +224,11 @@ export function DashboardView({
   const refreshData = useCallback(async () => {
     try {
       setRefreshing(true);
-      const [txs, bData, gData, accs, bills, receipts] = await Promise.all([
+      const nextM = (month + 1) % 12;
+      const nextY = month === 11 ? year + 1 : year;
+      const [txs, nextTxs, bData, gData, accs, bills, receipts] = await Promise.all([
         getTransactions(month, year),
+        getTransactions(nextM, nextY),
         getBusinessDashboardData(year, month),
         getGeneralDashboardData(year, month),
         getAccounts(),
@@ -230,6 +238,7 @@ export function DashboardView({
 
       const entry: DashboardMonthCache = {
         transactions: txs,
+        nextMonthTransactions: nextTxs,
         businessData: bData,
         generalData: gData,
         accounts: accs,
@@ -241,6 +250,7 @@ export function DashboardView({
       seedClientCache({ accounts: accs });
 
       setTransactions(txs);
+      setNextMonthTransactions(nextTxs);
       setBusinessData(bData);
       setGeneralData(gData);
       setAccounts(accs);
@@ -407,6 +417,7 @@ export function DashboardView({
     const cached = cacheRef.current.get(monthKey);
     if (cached) {
       setTransactions(cached.transactions);
+      setNextMonthTransactions(cached.nextMonthTransactions || []);
       setBusinessData(cached.businessData);
       setGeneralData(cached.generalData);
       setAccounts(cached.accounts);
@@ -421,19 +432,23 @@ export function DashboardView({
     }
 
     let active = true;
+    const nextM = (month + 1) % 12;
+    const nextY = month === 11 ? year + 1 : year;
 
     Promise.all([
       getTransactions(month, year),
+      getTransactions(nextM, nextY),
       getBusinessDashboardData(year, month),
       getGeneralDashboardData(year, month),
       getAccounts(),
       getUpcomingAndOverdueBills(0),
       getPendingIncomeReceipts(),
     ])
-      .then(([txs, bData, gData, accs, bills, receipts]) => {
+      .then(([txs, nextTxs, bData, gData, accs, bills, receipts]) => {
         if (!active) return;
         const entry: DashboardMonthCache = {
           transactions: txs,
+          nextMonthTransactions: nextTxs,
           businessData: bData,
           generalData: gData,
           accounts: accs,
@@ -444,6 +459,7 @@ export function DashboardView({
         cacheRef.current.set(monthKey, entry);
 
         setTransactions(txs);
+        setNextMonthTransactions(nextTxs);
         setBusinessData(bData);
         setGeneralData(gData);
         setAccounts(accs);
@@ -608,6 +624,7 @@ export function DashboardView({
             month={month}
             year={year}
             transactions={transactions}
+            nextMonthTransactions={nextMonthTransactions}
             accounts={accounts}
           />
         )}
@@ -856,6 +873,7 @@ export function DashboardView({
               refreshData();
             }}
             transactions={transactions}
+            nextMonthTransactions={nextMonthTransactions}
             accounts={accounts}
             cards={initialCards}
             formattedMonth={formattedMonth}

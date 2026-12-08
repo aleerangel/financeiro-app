@@ -26,7 +26,7 @@ describe('insight-utils', () => {
       expect(insight.limitingFactor).toBe('account_balance');
       expect(insight.isDeficit).toBe(false);
       expect(cleanSpace(insight.headline)).toContain('Disponível para gastar: R$ 2.000,00');
-      expect(insight.detail).toContain('saldo disponível em contas');
+      expect(cleanSpace(insight.detail)).toContain('R$ 1.000,00 pendentes');
     });
 
     it('deve limitar pelo fluxo do mês quando ele for o gargalo', () => {
@@ -63,6 +63,34 @@ describe('insight-utils', () => {
       expect(insight.isDeficit).toBe(true);
       expect(insight.limitingFactor).toBe('deficit');
       expect(cleanSpace(insight.headline)).toContain('Sem margem para gastos (déficit de R$ 1.700,00)');
+    });
+
+    it('deve reservar financiamento do início do próximo mês quando não houver receita prevista antes', () => {
+      // Cenário real do usuário:
+      // R$ 1.800 em conta, R$ 750 de fatura este mês, R$ 0 de receita prevista este mês,
+      // e R$ 1.000 de financiamento dia 05 do próximo mês => só pode gastar R$ 50!
+      const insight = calculateSpendingLimitInsight({
+        totalAccountsBalance: 1800,
+        pendingExpenses: 750,
+        openInvoices: 0,
+        receivedIncome: 0,
+        pendingIncome: 0,
+        paidExpense: 0,
+        referenceMonth: 11, // Dezembro
+        referenceYear: 2026,
+        todayYMD: '2026-12-07',
+        currentMonthTransactions: [
+          { type: 'expense', amount: 750, is_paid: false, due_date: '2026-12-21' },
+        ],
+        nextMonthTransactions: [
+          { type: 'expense', amount: 1000, is_paid: false, due_date: '2027-01-05' },
+        ],
+      });
+
+      expect(insight.availableAmount).toBe(50);
+      expect(insight.reservedNextMonthExpenses).toBe(1000);
+      expect(insight.limitingFactor).toBe('next_month_reserve');
+      expect(cleanSpace(insight.detail)).toContain('R$ 1.000,00 do próx. mês');
     });
   });
 

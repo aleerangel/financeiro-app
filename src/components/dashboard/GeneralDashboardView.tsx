@@ -16,6 +16,7 @@ export interface GeneralDashboardViewProps {
   pendingReceipts?: Transaction[];
   onReceiptConfirmed?: (receiptId: string) => void;
   transactions: Transaction[];
+  nextMonthTransactions?: Transaction[];
   accounts: AccountWithBalance[];
   cards: CreditCardWithUsage[];
   formattedMonth: string;

@@ -1,4 +1,12 @@
 import { formatCurrency } from './utils';
+import { getTodayYMD, getZonedParts } from './date-utils';
+
+export interface SpendingTxLike {
+  type: string;
+  amount: number | string;
+  is_paid: boolean;
+  due_date?: string | null;
+}
 
 export interface SpendingLimitParams {
   totalAccountsBalance: number;
@@ -7,22 +15,35 @@ export interface SpendingLimitParams {
   receivedIncome: number;
   pendingIncome: number;
   paidExpense: number;
+  currentMonthTransactions?: SpendingTxLike[];
+  nextMonthTransactions?: SpendingTxLike[];
+  referenceMonth?: number;
+  referenceYear?: number;
+  todayYMD?: string;
 }
 
 export interface SpendingLimitInsight {
   availableAmount: number;
-  limitingFactor: 'account_balance' | 'monthly_flow' | 'balanced' | 'deficit';
+  limitingFactor: 'account_balance' | 'monthly_flow' | 'next_month_reserve' | 'balanced' | 'deficit';
   headline: string;
   detail: string;
   isDeficit: boolean;
   realAccountFree: number;
   monthlyFlowFree: number;
+  reservedNextMonthExpenses: number;
+  horizonDate?: string;
+}
+
+function formatShortBrDate(ymd: string): string {
+  const parts = ymd.split('-');
+  if (parts.length !== 3) return ymd;
+  return `${parts[2]}/${parts[1]}`;
 }
 
 /**
  * Calcula a margem conservadora de gastos ("Quanto posso gastar?")
- * Escolhendo o menor valor entre Saldo Livre em Contas e Fluxo Projetado do Mês,
- * deixando claro qual fator é o gargalo.
+ * considerando compromissos do mês atual e obrigações do início do próximo mês
+ * até a próxima receita prevista (ou até o dia 10 do próximo mês caso não haja receita prevista).
  */
 export function calculateSpendingLimitInsight({
   totalAccountsBalance,
@@ -31,17 +52,96 @@ export function calculateSpendingLimitInsight({
   receivedIncome,
   pendingIncome,
   paidExpense,
+  currentMonthTransactions,
+  nextMonthTransactions,
+  referenceMonth,
+  referenceYear,
+  todayYMD,
 }: SpendingLimitParams): SpendingLimitInsight {
-  // 1. Saldo Real em Contas Livre: Dinheiro físico hoje menos compromissos futuros do mês
-  const pendingObligations = Math.max(0, pendingExpenses) + Math.max(0, openInvoices);
-  const realAccountFree = Number(totalAccountsBalance || 0) - pendingObligations;
+  const balance = Number(totalAccountsBalance || 0);
+  const currPendingExp = Math.max(0, Number(pendingExpenses) || 0);
+  const currOpenInv = Math.max(0, Number(openInvoices) || 0);
+  const recInc = Math.max(0, Number(receivedIncome) || 0);
+  const pendInc = Math.max(0, Number(pendingIncome) || 0);
+  const pdExp = Math.max(0, Number(paidExpense) || 0);
 
-  // 2. Fluxo Projetado do Mês Livre: Receitas totais menos despesas totais do mês
-  const totalIncome = Math.max(0, receivedIncome) + Math.max(0, pendingIncome);
-  const totalExpense = Math.max(0, paidExpense) + pendingObligations;
-  const monthlyFlowFree = totalIncome - totalExpense;
+  // Determina o horizonte de proteção (próxima receita prevista ou dia 10 do mês seguinte)
+  const zonedNow = getZonedParts();
+  const refM = referenceMonth ?? zonedNow.month;
+  const refY = referenceYear ?? zonedNow.year;
+  const todayStr = todayYMD || getTodayYMD();
+  const nextM = (refM + 1) % 12;
+  const nextY = refM === 11 ? refY + 1 : refY;
+  const fallbackNextMonthHorizon = `${nextY}-${String(nextM + 1).padStart(2, '0')}-10`;
 
-  // 3. Critério Conservador: O menor dos dois
+  let horizonDate: string | undefined;
+  let reservedNextMonthExpenses = 0;
+  let pendingCurrentUntilHorizon = currPendingExp;
+
+  if (currentMonthTransactions || nextMonthTransactions) {
+    const allUpcomingIncomes = [
+      ...(currentMonthTransactions || []),
+      ...(nextMonthTransactions || []),
+    ]
+      .filter(
+        (t) =>
+          t.type === 'income' &&
+          !t.is_paid &&
+          t.due_date &&
+          t.due_date >= todayStr
+      )
+      .map((t) => t.due_date as string)
+      .sort((a, b) => a.localeCompare(b));
+
+    const nextIncomeDate = allUpcomingIncomes[0];
+    horizonDate = nextIncomeDate || fallbackNextMonthHorizon;
+
+    // Se a próxima receita é ainda neste mês, reserva contas pendentes vencidas até ela
+    // (ou todas se houver déficit de caixa posterior no mesmo mês)
+    if (currentMonthTransactions && nextIncomeDate && nextIncomeDate <= `${refY}-${String(refM + 1).padStart(2, '0')}-31`) {
+      pendingCurrentUntilHorizon = currentMonthTransactions
+        .filter(
+          (t) =>
+            t.type === 'expense' &&
+            !t.is_paid &&
+            (!t.due_date || t.due_date <= nextIncomeDate)
+        )
+        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+    }
+
+    // Despesas e faturas do próximo mês até o horizonte (próxima receita ou dia 10)
+    if (nextMonthTransactions) {
+      reservedNextMonthExpenses = nextMonthTransactions
+        .filter(
+          (t) =>
+            t.type === 'expense' &&
+            !t.is_paid &&
+            t.due_date &&
+            t.due_date <= horizonDate!
+        )
+        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+    }
+  }
+
+  // 1. Caixa Real Livre até a próxima receita (descontando pendências atuais + reservas do próx. mês)
+  const realAccountFreeUntilHorizon =
+    balance - (pendingCurrentUntilHorizon + currOpenInv + reservedNextMonthExpenses);
+
+  // 2. Caixa Projetado até o fechamento (inclui receitas pendentes do mês atual e todas despesas do mês + próx mês reservado)
+  const endOfMonthCashFree =
+    balance + pendInc - (currPendingExp + currOpenInv + reservedNextMonthExpenses);
+
+  const realAccountFree = Math.min(realAccountFreeUntilHorizon, endOfMonthCashFree);
+
+  // 3. Fluxo do Mês (quando há receita registrada/prevista no mês)
+  const totalMonthIncome = recInc + pendInc;
+  const totalMonthExpense = pdExp + currPendingExp + currOpenInv;
+  const hasMonthIncome = totalMonthIncome > 0;
+  const monthlyFlowFree = hasMonthIncome
+    ? totalMonthIncome - totalMonthExpense
+    : realAccountFree;
+
+  // Critério Conservador: O menor valor entre Caixa Real Livre (com reserva próx. mês) e Fluxo do Mês
   const availableAmount = Math.min(realAccountFree, monthlyFlowFree);
   const isDeficit = availableAmount < 0;
 
@@ -53,12 +153,16 @@ export function calculateSpendingLimitInsight({
       limitingFactor: 'deficit',
       headline: `Sem margem para gastos (déficit de ${formatCurrency(deficitAbs)})`,
       detail:
-        limiting === 'account_balance'
+        reservedNextMonthExpenses > 0 && limiting === 'account_balance'
+          ? `Saldo insuficiente considerando ${formatCurrency(reservedNextMonthExpenses)} do próx. mês (até ${formatShortBrDate(horizonDate || fallbackNextMonthHorizon)})`
+          : limiting === 'account_balance'
           ? 'Contas pendentes superam o saldo atual em contas bancárias'
           : 'Despesas totais superam as receitas previstas para o mês',
       isDeficit: true,
       realAccountFree,
       monthlyFlowFree,
+      reservedNextMonthExpenses,
+      horizonDate,
     };
   }
 
@@ -67,27 +171,48 @@ export function calculateSpendingLimitInsight({
       availableAmount: 0,
       limitingFactor: 'balanced',
       headline: 'Orçamento 100% comprometido até o fechamento do mês',
-      detail: 'Todas as receitas e saldos estão alocados para despesas e faturas previstas',
+      detail:
+        reservedNextMonthExpenses > 0
+          ? `Saldo alocado para contas deste mês e ${formatCurrency(reservedNextMonthExpenses)} do próx. mês`
+          : 'Todas as receitas e saldos estão alocados para despesas e faturas previstas',
       isDeficit: false,
       realAccountFree,
       monthlyFlowFree,
+      reservedNextMonthExpenses,
+      horizonDate,
     };
   }
 
   // Margem positiva
+  const isLimitedByNextMonth =
+    reservedNextMonthExpenses > 0 && realAccountFree <= monthlyFlowFree;
   const isLimitedByBalance = realAccountFree < monthlyFlowFree;
-  const limitingFactor = isLimitedByBalance ? 'account_balance' : 'monthly_flow';
+  const limitingFactor = isLimitedByNextMonth
+    ? 'next_month_reserve'
+    : isLimitedByBalance
+    ? 'account_balance'
+    : 'monthly_flow';
+
+  let detail = 'Limitado pelo fluxo de receitas do mês';
+  if (isLimitedByNextMonth && horizonDate) {
+    detail = `Já reservando ${formatCurrency(reservedNextMonthExpenses)} do próx. mês (até ${formatShortBrDate(horizonDate)})`;
+  } else if (isLimitedByBalance) {
+    detail =
+      currPendingExp + currOpenInv > 0
+        ? `Saldo livre após descontar ${formatCurrency(currPendingExp + currOpenInv)} pendentes`
+        : 'Limitado pelo saldo disponível em contas';
+  }
 
   return {
     availableAmount,
     limitingFactor,
-    headline: `Disponível para gastar: ${formatCurrency(availableAmount)} até o fechamento do mês`,
-    detail: isLimitedByBalance
-      ? 'Limitado pelo saldo disponível em contas'
-      : 'Limitado pelo fluxo de receitas do mês',
+    headline: `Disponível para gastar: ${formatCurrency(availableAmount)}`,
+    detail,
     isDeficit: false,
     realAccountFree,
     monthlyFlowFree,
+    reservedNextMonthExpenses,
+    horizonDate,
   };
 }
 

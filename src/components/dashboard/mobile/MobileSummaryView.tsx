@@ -72,6 +72,7 @@ interface MobileSummaryViewProps {
   month?: number;
   year?: number;
   transactions?: Transaction[];
+  nextMonthTransactions?: Transaction[];
   accounts?: AccountWithBalance[];
 }
 
@@ -82,6 +83,7 @@ export function MobileSummaryView({
   month = new Date().getMonth(),
   year = new Date().getFullYear(),
   transactions = [],
+  nextMonthTransactions = [],
   accounts = [],
 }: MobileSummaryViewProps) {
   const { showValues } = useMobileNavigation();
@@ -519,6 +521,11 @@ export function MobileSummaryView({
     generalData,
   ]);
 
+  const operationalNextMonthTransactions = useMemo(
+    () => nextMonthTransactions.filter((t) => !isIsolatedReserveTransaction(t, reserveAccountIds)),
+    [nextMonthTransactions, reserveAccountIds]
+  );
+
   const mobileSpendingLimit = useMemo(() => {
     return calculateSpendingLimitInsight({
       totalAccountsBalance,
@@ -527,8 +534,22 @@ export function MobileSummaryView({
       receivedIncome,
       pendingIncome,
       paidExpense,
+      currentMonthTransactions: operationalPeriodTransactions,
+      nextMonthTransactions: operationalNextMonthTransactions,
+      referenceMonth: flowChart.month,
+      referenceYear: flowChart.year,
     });
-  }, [totalAccountsBalance, pendingExpense, receivedIncome, pendingIncome, paidExpense]);
+  }, [
+    totalAccountsBalance,
+    pendingExpense,
+    receivedIncome,
+    pendingIncome,
+    paidExpense,
+    operationalPeriodTransactions,
+    operationalNextMonthTransactions,
+    flowChart.month,
+    flowChart.year,
+  ]);
 
   // Totais do Negócio no Período Ativo (Faturamento, Gastos e Lucro)
   const { bizRevenue, bizExpenses, bizNetProfit } = useMemo(() => {
@@ -1000,7 +1021,9 @@ export function MobileSummaryView({
                   Quanto posso gastar?
                 </span>
                 <span className="text-[10px] text-zinc-400 font-medium">
-                  {mobileSpendingLimit.limitingFactor === 'account_balance'
+                  {mobileSpendingLimit.limitingFactor === 'next_month_reserve'
+                    ? 'Próx. mês'
+                    : mobileSpendingLimit.limitingFactor === 'account_balance'
                     ? 'Saldo em contas'
                     : mobileSpendingLimit.limitingFactor === 'monthly_flow'
                     ? 'Fluxo do mês'
@@ -1009,7 +1032,7 @@ export function MobileSummaryView({
               </div>
               <div className="text-sm font-black mt-0.5 tabular-nums text-zinc-100">
                 {formatHidden(formatCurrency(Math.max(0, mobileSpendingLimit.availableAmount)))}
-                <span className="text-xs font-normal text-zinc-400 ml-1">até fechar o mês</span>
+                <span className="text-xs font-normal text-zinc-400 ml-1">livres agora</span>
               </div>
               <p className="text-[10px] text-zinc-400 mt-0.5 truncate" title={mobileSpendingLimit.detail}>
                 {mobileSpendingLimit.detail}

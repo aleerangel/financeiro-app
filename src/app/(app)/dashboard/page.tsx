@@ -49,6 +49,7 @@ export default async function DashboardPage() {
     upcomingBills,
     pendingReceipts,
     transactions,
+    nextMonthTransactions,
   ] = await Promise.all([
     getAccounts(),
     getCreditCards(currentMonth, currentYear),
@@ -58,6 +59,7 @@ export default async function DashboardPage() {
     getUpcomingAndOverdueBills(0),
     getPendingIncomeReceipts(),
     getTransactions(currentMonth, currentYear),
+    getTransactions(nextMonth, nextYear),
   ]);
 
   return (
@@ -71,6 +73,7 @@ export default async function DashboardPage() {
       initialUpcomingBills={upcomingBills}
       initialPendingReceipts={pendingReceipts}
       initialTransactions={transactions}
+      initialNextMonthTransactions={nextMonthTransactions}
       initialIsMobile={isMobile}
     />
   );

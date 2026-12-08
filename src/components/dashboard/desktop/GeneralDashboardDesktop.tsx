@@ -65,6 +65,7 @@ export interface GeneralDashboardDesktopProps {
   pendingReceipts?: Transaction[];
   onReceiptConfirmed?: (receiptId: string) => void;
   transactions: Transaction[];
+  nextMonthTransactions?: Transaction[];
   accounts: AccountWithBalance[];
   cards: CreditCardWithUsage[];
   formattedMonth: string;
@@ -76,6 +77,7 @@ export function GeneralDashboardDesktop({
   generalData,
   yearlyStats = [],
   transactions,
+  nextMonthTransactions = [],
   accounts,
   cards,
   formattedMonth,
@@ -166,6 +168,9 @@ export function GeneralDashboardDesktop({
   const operationalTransactions = transactions.filter(
     (t) => !isIsolatedReserveTransaction(t, reserveAccountIds)
   );
+  const operationalNextMonthTransactions = nextMonthTransactions.filter(
+    (t) => !isIsolatedReserveTransaction(t, reserveAccountIds)
+  );
 
   // Cálculos do mês atual (apenas contas operacionais)
   const totalBalance = operationalBalance;
@@ -227,10 +232,14 @@ export function GeneralDashboardDesktop({
   const spendingLimit = calculateSpendingLimitInsight({
     totalAccountsBalance: totalBalance,
     pendingExpenses: pendingExpense,
-    openInvoices: totalCurrentInvoice,
+    openInvoices: 0,
     receivedIncome,
     pendingIncome,
     paidExpense,
+    currentMonthTransactions: operationalTransactions,
+    nextMonthTransactions: operationalNextMonthTransactions,
+    referenceMonth: month,
+    referenceYear: year,
   });
 
   return (
@@ -373,7 +382,9 @@ export function GeneralDashboardDesktop({
                   Quanto posso gastar?
                 </span>
                 <span className="text-[10px] text-[#94A3B8] font-medium">
-                  {spendingLimit.limitingFactor === 'account_balance'
+                  {spendingLimit.limitingFactor === 'next_month_reserve'
+                    ? 'Próx. mês'
+                    : spendingLimit.limitingFactor === 'account_balance'
                     ? 'Saldo em contas'
                     : spendingLimit.limitingFactor === 'monthly_flow'
                     ? 'Fluxo do mês'
@@ -382,7 +393,7 @@ export function GeneralDashboardDesktop({
               </div>
               <div className="text-sm font-black mt-0.5 tabular-nums text-[#F8FAFC]">
                 {formatHidden(formatCurrency(Math.max(0, spendingLimit.availableAmount)))}
-                <span className="text-xs font-normal text-[#94A3B8] ml-1">até fechar o mês</span>
+                <span className="text-xs font-normal text-[#94A3B8] ml-1">livres agora</span>
               </div>
               <p className="text-[10px] text-[#94A3B8] mt-0.5 truncate" title={spendingLimit.detail}>
                 {spendingLimit.detail}

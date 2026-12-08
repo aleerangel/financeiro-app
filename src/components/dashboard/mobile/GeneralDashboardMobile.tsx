@@ -21,7 +21,9 @@ import { Transaction } from '@/types/database';
 import { GeneralDashboardData } from '@/lib/actions/dashboard';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { useMobileNavigation } from '@/context/MobileNavigationContext';
+import { useDateContext } from '@/context/DateContext';
 import { WalletInvoiceCard } from '@/components/cards/WalletInvoiceCard';
+import { calculateSpendingLimitInsight } from '@/lib/insight-utils';
 import {
   splitOperationalAndReserveAccounts,
   getReserveAccountIdSet,
@@ -31,6 +33,7 @@ import {
 export interface GeneralDashboardMobileProps {
   generalData?: GeneralDashboardData;
   transactions: Transaction[];
+  nextMonthTransactions?: Transaction[];
   accounts: AccountWithBalance[];
   cards: CreditCardWithUsage[];
   formattedMonth: string;
@@ -44,11 +47,13 @@ export interface GeneralDashboardMobileProps {
 
 export function GeneralDashboardMobile({
   transactions,
+  nextMonthTransactions = [],
   accounts,
   cards,
   formattedMonth,
   onEditBalance,
 }: GeneralDashboardMobileProps) {
+  const { month, year } = useDateContext();
   const { showValues } = useMobileNavigation();
   const [showReserveDetails, setShowReserveDetails] = useState(false);
 
@@ -65,6 +70,10 @@ export function GeneralDashboardMobile({
   const operationalTransactions = useMemo(
     () => transactions.filter((t) => !isIsolatedReserveTransaction(t, reserveAccountIds)),
     [transactions, reserveAccountIds]
+  );
+  const operationalNextMonthTransactions = useMemo(
+    () => nextMonthTransactions.filter((t) => !isIsolatedReserveTransaction(t, reserveAccountIds)),
+    [nextMonthTransactions, reserveAccountIds]
   );
 
   const totalBalance = operationalBalance;
@@ -101,6 +110,33 @@ export function GeneralDashboardMobile({
     .filter((t) => !(t.recurrence_id && !t.is_paid))
     .slice(0, 5);
 
+  const spendingLimit = useMemo(
+    () =>
+      calculateSpendingLimitInsight({
+        totalAccountsBalance: totalBalance,
+        pendingExpenses: pendingExpense,
+        openInvoices: 0,
+        receivedIncome,
+        pendingIncome,
+        paidExpense,
+        currentMonthTransactions: operationalTransactions,
+        nextMonthTransactions: operationalNextMonthTransactions,
+        referenceMonth: month,
+        referenceYear: year,
+      }),
+    [
+      totalBalance,
+      pendingExpense,
+      receivedIncome,
+      pendingIncome,
+      paidExpense,
+      operationalTransactions,
+      operationalNextMonthTransactions,
+      month,
+      year,
+    ]
+  );
+
   const formatHidden = (val: string) => (showValues ? val : '••••••');
 
   return (
@@ -134,6 +170,38 @@ export function GeneralDashboardMobile({
               <Sparkles className="w-3 h-3" /> Rendendo +{formatHidden(formatCurrency(totalYieldMonth))} este mês
             </span>
           )}
+
+          {/* Termômetro Executivo em destaque na Home Mobile: Quanto posso gastar? */}
+          <div
+            className={`mt-3 p-3 rounded-xl border ${
+              spendingLimit.isDeficit
+                ? 'bg-rose-500/10 border-rose-500/25 text-rose-300'
+                : 'bg-[#151D30] border-[#1E293B] text-[#F8FAFC]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#FACC15] flex items-center gap-1">
+                <Sparkles className="w-3 h-3 text-[#FACC15]" />
+                Quanto posso gastar?
+              </span>
+              <span className="text-[10px] text-[#94A3B8] font-medium">
+                {spendingLimit.limitingFactor === 'next_month_reserve'
+                  ? 'Próx. mês'
+                  : spendingLimit.limitingFactor === 'account_balance'
+                  ? 'Saldo em contas'
+                  : spendingLimit.limitingFactor === 'monthly_flow'
+                  ? 'Fluxo do mês'
+                  : 'Atenção'}
+              </span>
+            </div>
+            <div className="text-base font-black mt-0.5 tabular-nums text-[#F8FAFC]">
+              {formatHidden(formatCurrency(Math.max(0, spendingLimit.availableAmount)))}
+              <span className="text-xs font-normal text-[#94A3B8] ml-1.5">livres agora</span>
+            </div>
+            <p className="text-[11px] text-[#94A3B8] mt-0.5 leading-snug">
+              {spendingLimit.detail}
+            </p>
+          </div>
 
           {/* Subdivisão discreta por conta operacional quando houver mais de uma */}
           {operationalAccounts.length > 1 && (
