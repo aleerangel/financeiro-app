@@ -14,7 +14,6 @@ import {
   Plus,
   ArrowRightLeft,
   PieChart,
-  Sparkles,
   ShieldCheck,
   ChevronDown,
 } from 'lucide-react';
@@ -43,7 +42,6 @@ import { formatCurrency, formatDate } from '@/lib/utils';
 import { Store } from 'lucide-react';
 import { useMobileNavigation } from '@/context/MobileNavigationContext';
 import { WalletInvoiceCard } from '@/components/cards/WalletInvoiceCard';
-import { calculateSpendingLimitInsight } from '@/lib/insight-utils';
 import {
   splitOperationalAndReserveAccounts,
   getReserveAccountIdSet,
@@ -77,7 +75,6 @@ export function GeneralDashboardDesktop({
   generalData,
   yearlyStats = [],
   transactions,
-  nextMonthTransactions = [],
   accounts,
   cards,
   formattedMonth,
@@ -168,9 +165,6 @@ export function GeneralDashboardDesktop({
   const operationalTransactions = transactions.filter(
     (t) => !isIsolatedReserveTransaction(t, reserveAccountIds)
   );
-  const operationalNextMonthTransactions = nextMonthTransactions.filter(
-    (t) => !isIsolatedReserveTransaction(t, reserveAccountIds)
-  );
 
   // Cálculos do mês atual (apenas contas operacionais)
   const totalBalance = operationalBalance;
@@ -227,20 +221,6 @@ export function GeneralDashboardDesktop({
   const recentTransactions = operationalTransactions
     .filter((t) => !(t.recurrence_id && !t.is_paid))
     .slice(0, 5);
-
-  const spendingLimit = calculateSpendingLimitInsight({
-    totalAccountsBalance: totalBalance,
-    pendingExpenses: pendingExpense,
-    openInvoices: 0,
-    receivedIncome,
-    pendingIncome,
-    paidExpense,
-    currentMonthTransactions: operationalTransactions,
-    nextMonthTransactions: operationalNextMonthTransactions,
-    pocketAccounts: isolatedAccounts,
-    referenceMonth: month,
-    referenceYear: year,
-  });
 
   return (
     <div className="space-y-6 min-w-0">
@@ -340,36 +320,6 @@ export function GeneralDashboardDesktop({
               <span className="text-[11px] text-[#64748B] shrink-0">
                 {operationalAccounts.length} {operationalAccounts.length === 1 ? 'conta livre' : 'contas livres'}
               </span>
-            </div>
-
-            {/* Termômetro Executivo: Quanto posso gastar? */}
-            <div className={`mt-3 p-2.5 rounded-xl border ${
-              spendingLimit.isDeficit
-                ? 'bg-rose-500/10 border-rose-500/25 text-rose-300'
-                : 'bg-[#151D30] border-[#1E293B] text-[#F8FAFC]'
-            }`}>
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#FACC15] flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-[#FACC15]" />
-                  Quanto posso gastar?
-                </span>
-                <span className="text-[10px] text-[#94A3B8] font-medium">
-                  {spendingLimit.limitingFactor === 'next_month_reserve'
-                    ? 'Próx. mês'
-                    : spendingLimit.limitingFactor === 'account_balance'
-                    ? 'Saldo em contas'
-                    : spendingLimit.limitingFactor === 'monthly_flow'
-                    ? 'Fluxo do mês'
-                    : 'Atenção'}
-                </span>
-              </div>
-              <div className="text-sm font-black mt-0.5 tabular-nums text-[#F8FAFC]">
-                {formatHidden(formatCurrency(Math.max(0, spendingLimit.availableAmount)))}
-                <span className="text-xs font-normal text-[#94A3B8] ml-1">livres agora</span>
-              </div>
-              <p className="text-[10px] text-[#94A3B8] mt-0.5 truncate" title={spendingLimit.detail}>
-                {spendingLimit.detail}
-              </p>
             </div>
 
             {/* Resumo compacto: Caixinhas (expansível) + Total Geral */}
