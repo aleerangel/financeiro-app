@@ -339,7 +339,7 @@ export async function getBusinessDashboardData(year: number, currentMonth: numbe
         .select(`
           *,
           category:categories(*),
-          account:accounts(id, name, color),
+          account:accounts!account_id(id, name, color),
           credit_card:credit_cards(id, name, color)
         `)
         .eq('user_id', user.id)

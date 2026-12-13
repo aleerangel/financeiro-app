@@ -260,7 +260,7 @@ export async function getCreditCardTransactions(cardId?: string): Promise<Transa
     .select(`
       *,
       category:categories(*),
-      account:accounts(*),
+      account:accounts!account_id(*),
       credit_card:credit_cards(*)
     `)
     .eq('user_id', user.id)

@@ -77,7 +77,7 @@ export async function getTransactions(month: number, year: number): Promise<Tran
       .select(`
         *,
         category:categories(*),
-        account:accounts(*),
+        account:accounts!account_id(*),
         credit_card:credit_cards(*)
       `)
       .eq('user_id', user.id)
@@ -344,7 +344,7 @@ export async function updateTransaction(id: string, input: UpdateTransactionInpu
     .select(`
       *,
       category:categories(*),
-      account:accounts(*),
+      account:accounts!account_id(*),
       credit_card:credit_cards(*)
     `)
     .single();
@@ -364,7 +364,7 @@ export async function updateTransaction(id: string, input: UpdateTransactionInpu
       .select(`
         *,
         category:categories(*),
-        account:accounts(*),
+        account:accounts!account_id(*),
         credit_card:credit_cards(*)
       `)
       .single();
@@ -564,7 +564,7 @@ export async function getUpcomingAndOverdueBills(daysAhead: number = 3): Promise
     .select(`
       *,
       category:categories(*),
-      account:accounts(*),
+      account:accounts!account_id(*),
       credit_card:credit_cards(*)
     `)
     .eq('user_id', user.id)
@@ -597,7 +597,7 @@ export async function getPendingIncomeReceipts(): Promise<Transaction[]> {
     .select(`
       *,
       category:categories(*),
-      account:accounts(*),
+      account:accounts!account_id(*),
       credit_card:credit_cards(*)
     `)
     .eq('user_id', user.id)
