@@ -1,8 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { X, TrendingUp, ShieldCheck } from 'lucide-react';
-import { AccountType, AccountYieldType } from '@/types/database';
+import { X, TrendingUp, ShieldCheck, PiggyBank, Wallet, Target } from 'lucide-react';
+import { AccountRole, AccountType, AccountYieldType } from '@/types/database';
+import { resolveAccountRole } from '@/lib/account-reserve-utils';
 import { AccountWithBalance, createAccount, updateAccount } from '@/lib/actions/accounts';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { numberToCurrencyInputString, parseCurrencyInputToNumber } from '@/lib/currency-mask';
@@ -48,8 +49,8 @@ function AccountModalDialog({ accountToEdit, onClose }: DialogProps) {
   const [yieldRate, setYieldRate] = useState<string>(
     accountToEdit?.yield_rate ? String(accountToEdit.yield_rate) : '100'
   );
-  const [isEmergencyReserve, setIsEmergencyReserve] = useState<boolean>(
-    Boolean(accountToEdit?.is_emergency_reserve)
+  const [accountRole, setAccountRole] = useState<AccountRole>(() =>
+    accountToEdit ? resolveAccountRole(accountToEdit) : 'operational'
   );
   const [emergencyTarget, setEmergencyTarget] = useState<string>(() =>
     accountToEdit?.emergency_target_amount
@@ -83,8 +84,9 @@ function AccountModalDialog({ accountToEdit, onClose }: DialogProps) {
         yieldType === 'none'
           ? 0
           : parseFloat(yieldRate.replace(',', '.')) || 0;
+      const isIsolated = accountRole !== 'operational';
       const parsedTarget =
-        isEmergencyReserve && emergencyTarget
+        isIsolated && emergencyTarget
           ? parseCurrencyInputToNumber(emergencyTarget)
           : null;
 
@@ -96,7 +98,8 @@ function AccountModalDialog({ accountToEdit, onClose }: DialogProps) {
           color,
           yield_type: yieldType,
           yield_rate: parsedYieldRate,
-          is_emergency_reserve: isEmergencyReserve,
+          account_role: accountRole,
+          is_emergency_reserve: accountRole === 'emergency_reserve',
           emergency_target_amount: parsedTarget && parsedTarget > 0 ? parsedTarget : null,
         });
         toast.success('Conta atualizada com sucesso!');
@@ -108,7 +111,8 @@ function AccountModalDialog({ accountToEdit, onClose }: DialogProps) {
           color,
           yield_type: yieldType,
           yield_rate: parsedYieldRate,
-          is_emergency_reserve: isEmergencyReserve,
+          account_role: accountRole,
+          is_emergency_reserve: accountRole === 'emergency_reserve',
           emergency_target_amount: parsedTarget && parsedTarget > 0 ? parsedTarget : null,
         });
         toast.success('Conta criada com sucesso!');
@@ -261,32 +265,69 @@ function AccountModalDialog({ accountToEdit, onClose }: DialogProps) {
             )}
           </div>
 
-          {/* Isolamento: Reserva de Emergência */}
+          {/* Papel da Conta: Livre vs Caixinhas vs Reserva de Emergência */}
           <div className="p-3.5 bg-[#080B11]/70 border border-[#1E293B] rounded-2xl space-y-3">
-            <label className="flex items-start justify-between gap-3 cursor-pointer">
-              <div className="flex items-start gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-[#FACC15] mt-0.5 shrink-0" />
-                <div>
-                  <span className="text-xs font-semibold text-[#F8FAFC] block">
-                    Conta de Reserva de Emergência
-                  </span>
-                  <span className="text-[11px] text-[#94A3B8] block leading-snug mt-0.5">
-                    Não soma no saldo disponível, não entra no &ldquo;Quanto posso gastar?&rdquo; e isola rendimentos do mês.
-                  </span>
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                checked={isEmergencyReserve}
-                onChange={(e) => setIsEmergencyReserve(e.target.checked)}
-                className="mt-1 h-4 w-4 rounded border-[#1E293B] bg-[#0D121F] accent-[#FACC15] cursor-pointer shrink-0"
-              />
-            </label>
+            <span className="text-xs font-semibold text-[#F8FAFC] block">
+              Função desta Conta
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                {
+                  value: 'operational' as AccountRole,
+                  label: 'Conta Livre',
+                  desc: 'Dia a dia',
+                  icon: Wallet,
+                },
+                {
+                  value: 'pocket_bills' as AccountRole,
+                  label: 'Caixinha Contas',
+                  desc: 'Pagar boletos/parc.',
+                  icon: PiggyBank,
+                },
+                {
+                  value: 'pocket_goal' as AccountRole,
+                  label: 'Caixinha Meta',
+                  desc: 'Casamento, viagem...',
+                  icon: Target,
+                },
+                {
+                  value: 'emergency_reserve' as AccountRole,
+                  label: 'Reserva Emerg.',
+                  desc: 'Patrimônio protegido',
+                  icon: ShieldCheck,
+                },
+              ].map((opt) => {
+                const OptIcon = opt.icon;
+                const active = accountRole === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setAccountRole(opt.value)}
+                    className={`p-2 rounded-xl border text-left transition flex items-start gap-2 ${
+                      active
+                        ? 'bg-[#FACC15]/15 border-[#FACC15]/50 text-[#F8FAFC]'
+                        : 'bg-[#0D121F] border-[#1E293B] text-[#94A3B8] hover:border-[#334155]'
+                    }`}
+                  >
+                    <OptIcon
+                      className={`w-4 h-4 mt-0.5 shrink-0 ${
+                        active ? 'text-[#FACC15]' : 'text-[#64748B]'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold block truncate">{opt.label}</span>
+                      <span className="text-[10px] text-[#64748B] block truncate">{opt.desc}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
 
-            {isEmergencyReserve && (
+            {accountRole !== 'operational' && (
               <div>
                 <label className="block text-[11px] font-medium text-[#94A3B8] mb-1">
-                  Meta da Reserva (R$) — opcional
+                  Meta / Objetivo (R$) — opcional
                 </label>
                 <CurrencyInput
                   value={emergencyTarget}

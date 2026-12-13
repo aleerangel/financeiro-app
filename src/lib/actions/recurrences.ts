@@ -2,7 +2,7 @@
 
 import { createClient, getAuthenticatedUser } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
-import { Recurrence, TransactionType, FinancialScope } from '@/types/database';
+import { Recurrence, RecurrenceAllocationRule, TransactionType, FinancialScope } from '@/types/database';
 import { isPastMonth, getZonedParts, getTodayYMD } from '@/lib/date-utils';
 import { isRecurrenceEligible, buildDueDate } from '@/lib/recurrence-utils';
 import { isBusinessRecurrence, applyScopeToNotes } from '@/lib/business-scope-utils';
@@ -17,6 +17,7 @@ export interface CreateRecurrenceInput {
   due_day: number;
   frequency?: 'monthly' | 'yearly';
   scope?: FinancialScope;
+  allocation_rules?: RecurrenceAllocationRule[];
 }
 
 export interface UpdateRecurrenceInput {
@@ -30,6 +31,7 @@ export interface UpdateRecurrenceInput {
   frequency?: 'monthly' | 'yearly';
   active?: boolean;
   scope?: FinancialScope;
+  allocation_rules?: RecurrenceAllocationRule[];
 }
 
 export async function getRecurrences(): Promise<Recurrence[]> {
@@ -250,11 +252,18 @@ export async function createRecurrence(input: CreateRecurrenceInput) {
     .insert({
       ...baseRecRow,
       ...(input.scope ? { scope: input.scope } : {}),
+      ...(input.allocation_rules && input.allocation_rules.length > 0
+        ? { allocation_rules: input.allocation_rules }
+        : {}),
     })
     .select()
     .single();
 
-  if (error && input.scope && error.message?.includes('scope')) {
+  if (
+    error &&
+    ((input.scope && error.message?.includes('scope')) ||
+      error.message?.includes('allocation_rules'))
+  ) {
     const retry = await supabase
       .from('recurrences')
       .insert(baseRecRow)
@@ -294,6 +303,7 @@ export async function updateRecurrence(id: string, input: UpdateRecurrenceInput)
   if (input.frequency !== undefined) updates.frequency = input.frequency;
   if (input.active !== undefined) updates.active = input.active;
   if (input.scope !== undefined) updates.scope = input.scope;
+  if (input.allocation_rules !== undefined) updates.allocation_rules = input.allocation_rules;
 
   let { data, error } = await supabase
     .from('recurrences')
@@ -308,8 +318,13 @@ export async function updateRecurrence(id: string, input: UpdateRecurrenceInput)
     `)
     .single();
 
-  if (error && input.scope !== undefined && error.message?.includes('scope')) {
-    delete updates.scope;
+  if (
+    error &&
+    ((input.scope !== undefined && error.message?.includes('scope')) ||
+      error.message?.includes('allocation_rules'))
+  ) {
+    if (error.message?.includes('scope')) delete updates.scope;
+    if (error.message?.includes('allocation_rules')) delete updates.allocation_rules;
     const retry = await supabase
       .from('recurrences')
       .update(updates)
@@ -509,5 +524,26 @@ export async function advanceRecurrencePayment(input: AdvanceRecurrencePaymentIn
   revalidatePath('/contas');
 
   return { success: true, transactionId: targetTxId };
+}
+
+export async function getRecurrenceAllocationRules(
+  recurrenceId: string
+): Promise<RecurrenceAllocationRule[]> {
+  const supabase = await createClient();
+  const user = await getAuthenticatedUser();
+  if (!user || !recurrenceId) return [];
+
+  const { data, error } = await supabase
+    .from('recurrences')
+    .select('allocation_rules')
+    .eq('id', recurrenceId)
+    .eq('user_id', user.id)
+    .maybeSingle();
+
+  if (error || !data || !Array.isArray(data.allocation_rules)) {
+    return [];
+  }
+
+  return data.allocation_rules as RecurrenceAllocationRule[];
 }
 

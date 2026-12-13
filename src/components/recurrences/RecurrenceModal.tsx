@@ -2,8 +2,9 @@
 
 import { useState, useMemo } from 'react';
 import Link from 'next/link';
-import { X, ArrowDownRight, ArrowUpRight, User, Store } from 'lucide-react';
-import { Account, CreditCard, Category, TransactionType, Recurrence, FinancialScope } from '@/types/database';
+import { X, ArrowDownRight, ArrowUpRight, User, Store, PiggyBank, Plus, Trash2 } from 'lucide-react';
+import { Account, CreditCard, Category, TransactionType, Recurrence, RecurrenceAllocationRule, FinancialScope } from '@/types/database';
+import { splitOperationalAndReserveAccounts } from '@/lib/account-reserve-utils';
 import { createRecurrence, updateRecurrence } from '@/lib/actions/recurrences';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { numberToCurrencyInputString, parseCurrencyInputToNumber } from '@/lib/currency-mask';
@@ -78,6 +79,30 @@ function RecurrenceModalDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const { isolatedAccounts } = useMemo(
+    () => splitOperationalAndReserveAccounts(accounts),
+    [accounts]
+  );
+
+  const [allocationRules, setAllocationRules] = useState<
+    Array<{ target_account_id: string; amountText: string; label: string }>
+  >(() =>
+    (recurrence?.allocation_rules || []).map((r) => ({
+      target_account_id: r.target_account_id,
+      amountText: numberToCurrencyInputString(r.amount),
+      label: r.label || '',
+    }))
+  );
+
+  const handleAddAllocationRule = () => {
+    const firstPocket = isolatedAccounts[0] || accounts[0];
+    if (!firstPocket) return;
+    setAllocationRules((prev) => [
+      ...prev,
+      { target_account_id: firstPocket.id, amountText: '', label: '' },
+    ]);
+  };
+
   const filteredCategories = useMemo(() => {
     const list = categories.filter((c) => {
       if (type === 'income') return c.type === 'income' || c.type === 'both';
@@ -108,6 +133,17 @@ function RecurrenceModalDialog({
       setLoading(true);
       setError(null);
 
+      const parsedAllocationRules: RecurrenceAllocationRule[] =
+        type === 'income'
+          ? allocationRules
+              .map((r) => ({
+                target_account_id: r.target_account_id,
+                amount: parseCurrencyInputToNumber(r.amountText),
+                label: r.label.trim() || undefined,
+              }))
+              .filter((r) => r.target_account_id && r.amount > 0)
+          : [];
+
       if (isEditing && recurrence) {
         await updateRecurrence(recurrence.id, {
           description: description.trim(),
@@ -118,6 +154,7 @@ function RecurrenceModalDialog({
           account_id: payMethodType === 'account' ? accountId || null : null,
           credit_card_id: payMethodType === 'card' ? cardId || null : null,
           scope,
+          allocation_rules: parsedAllocationRules,
         });
       } else {
         await createRecurrence({
@@ -129,6 +166,7 @@ function RecurrenceModalDialog({
           account_id: payMethodType === 'account' ? accountId || null : null,
           credit_card_id: payMethodType === 'card' ? cardId || null : null,
           scope,
+          allocation_rules: parsedAllocationRules,
         });
       }
 
@@ -356,6 +394,87 @@ function RecurrenceModalDialog({
                   ))}
                 </select>
               )}
+            </div>
+          )}
+
+          {type === 'income' && isolatedAccounts.length > 0 && (
+            <div className="p-3.5 bg-[#080B11]/70 border border-[#1E293B] rounded-2xl space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <PiggyBank className="w-4 h-4 text-[#FACC15]" />
+                  <span className="text-xs font-semibold text-[#F8FAFC]">
+                    Metas de Separação ao Receber
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAddAllocationRule}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#FACC15] hover:text-[#FDE047] transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Adicionar
+                </button>
+              </div>
+              <p className="text-[11px] text-[#94A3B8] leading-snug">
+                Quando você confirmar este recebimento, o app perguntará se deseja separar estes valores nas caixinhas:
+              </p>
+
+              {allocationRules.map((rule, idx) => (
+                <div key={idx} className="p-2.5 rounded-xl bg-[#0D121F] border border-[#1E293B] space-y-2">
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={rule.target_account_id}
+                      onChange={(e) =>
+                        setAllocationRules((prev) =>
+                          prev.map((r, i) =>
+                            i === idx ? { ...r, target_account_id: e.target.value } : r
+                          )
+                        )
+                      }
+                      className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#080B11] border border-[#1E293B] text-xs text-[#F8FAFC] focus:outline-none"
+                    >
+                      {isolatedAccounts.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.name}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="w-24 shrink-0">
+                      <CurrencyInput
+                        value={rule.amountText}
+                        onChangeValue={(_, formatted) =>
+                          setAllocationRules((prev) =>
+                            prev.map((r, i) => (i === idx ? { ...r, amountText: formatted } : r))
+                          )
+                        }
+                        placeholder="0,00"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#080B11] border border-[#1E293B] text-xs font-bold text-[#FACC15] text-right focus:outline-none tabular-nums"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAllocationRules((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="p-1 text-[#64748B] hover:text-rose-400 transition"
+                      title="Remover meta"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={rule.label}
+                    onChange={(e) =>
+                      setAllocationRules((prev) =>
+                        prev.map((r, i) => (i === idx ? { ...r, label: e.target.value } : r))
+                      )
+                    }
+                    placeholder="Motivo (ex: Financiamento, Casamento)"
+                    className="w-full px-2.5 py-1 rounded-lg bg-[#080B11] border border-[#1E293B] text-[11px] text-[#F8FAFC] placeholder-[#64748B] focus:outline-none"
+                  />
+                </div>
+              ))}
             </div>
           )}
 

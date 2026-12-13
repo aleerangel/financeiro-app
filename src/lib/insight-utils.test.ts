@@ -92,6 +92,73 @@ describe('insight-utils', () => {
       expect(insight.limitingFactor).toBe('next_month_reserve');
       expect(cleanSpace(insight.detail)).toContain('R$ 1.000,00 do próx. mês');
     });
+
+    it('não deve bitributar saídas pendentes já separadas em caixinha', () => {
+      // R$ 800 livres na conta corrente + R$ 1.000 separados na Caixinha das Contas
+      // Financiamento de R$ 1.000 no dia 05 vinculado à caixinha => coberto 100% pela caixinha!
+      // Logo, "Quanto posso gastar?" deve continuar R$ 800,00!
+      const insight = calculateSpendingLimitInsight({
+        totalAccountsBalance: 800,
+        pendingExpenses: 0,
+        openInvoices: 0,
+        receivedIncome: 0,
+        pendingIncome: 0,
+        paidExpense: 0,
+        referenceMonth: 11,
+        referenceYear: 2026,
+        todayYMD: '2026-12-07',
+        pocketAccounts: [
+          { id: 'pocket-1', current_balance: 1000, account_role: 'pocket_bills' },
+        ],
+        currentMonthTransactions: [],
+        nextMonthTransactions: [
+          {
+            type: 'expense',
+            amount: 1000,
+            is_paid: false,
+            due_date: '2027-01-05',
+            reserved_account_id: 'pocket-1',
+          },
+        ],
+      });
+
+      expect(insight.availableAmount).toBe(800);
+      expect(insight.totalCoveredByPockets).toBe(1000);
+      expect(insight.reservedNextMonthExpenses).toBe(0);
+    });
+
+    it('deve descontar do saldo livre apenas a diferença se a caixinha não cobrir 100%', () => {
+      // R$ 800 livres na conta corrente + R$ 700 na Caixinha das Contas
+      // Financiamento de R$ 1.000 => faltam R$ 300 => livres = R$ 500!
+      const insight = calculateSpendingLimitInsight({
+        totalAccountsBalance: 800,
+        pendingExpenses: 0,
+        openInvoices: 0,
+        receivedIncome: 0,
+        pendingIncome: 0,
+        paidExpense: 0,
+        referenceMonth: 11,
+        referenceYear: 2026,
+        todayYMD: '2026-12-07',
+        pocketAccounts: [
+          { id: 'pocket-1', current_balance: 700, account_role: 'pocket_bills' },
+        ],
+        currentMonthTransactions: [],
+        nextMonthTransactions: [
+          {
+            type: 'expense',
+            amount: 1000,
+            is_paid: false,
+            due_date: '2027-01-05',
+            reserved_account_id: 'pocket-1',
+          },
+        ],
+      });
+
+      expect(insight.availableAmount).toBe(500);
+      expect(insight.totalCoveredByPockets).toBe(700);
+      expect(insight.reservedNextMonthExpenses).toBe(300);
+    });
   });
 
   describe('generateCategoryBreakdownInsight', () => {

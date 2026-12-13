@@ -409,9 +409,12 @@ export function MobileSummaryView({
 
   const {
     operationalAccounts,
+    pocketAccounts,
     reserveAccounts,
+    isolatedAccounts,
     operationalBalance,
     reserveBalance,
+    totalPatrimonyBalance,
   } = useMemo(() => splitOperationalAndReserveAccounts(accounts), [accounts]);
 
   const reserveAccountIds = useMemo(() => getReserveAccountIdSet(accounts), [accounts]);
@@ -536,6 +539,7 @@ export function MobileSummaryView({
       paidExpense,
       currentMonthTransactions: operationalPeriodTransactions,
       nextMonthTransactions: operationalNextMonthTransactions,
+      pocketAccounts: isolatedAccounts,
       referenceMonth: flowChart.month,
       referenceYear: flowChart.year,
     });
@@ -547,6 +551,7 @@ export function MobileSummaryView({
     paidExpense,
     operationalPeriodTransactions,
     operationalNextMonthTransactions,
+    isolatedAccounts,
     flowChart.month,
     flowChart.year,
   ]);
@@ -1109,12 +1114,30 @@ export function MobileSummaryView({
                   </div>
                 ))}
               </div>
-              {reserveAccounts.length > 0 && (
-                <div className="pt-2 border-t border-zinc-800 flex items-center justify-between text-[11px] text-zinc-400">
-                  <span>🛡️ Reserva protegida (isolada)</span>
-                  <span className="font-bold text-[#FACC15] tabular-nums">
-                    {formatHidden(formatCurrency(reserveBalance))}
-                  </span>
+              {isolatedAccounts.length > 0 && (
+                <div className="pt-2 border-t border-zinc-800 space-y-1 text-[11px] text-zinc-400">
+                  {pocketAccounts.map((p) => (
+                    <div key={p.id} className="flex items-center justify-between">
+                      <span className="truncate pr-2">📦 {p.name}</span>
+                      <span className="font-semibold text-sky-300 tabular-nums">
+                        {formatHidden(formatCurrency(Number(p.current_balance || 0)))}
+                      </span>
+                    </div>
+                  ))}
+                  {reserveAccounts.length > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span>🛡️ Reserva de emergência</span>
+                      <span className="font-bold text-[#FACC15] tabular-nums">
+                        {formatHidden(formatCurrency(reserveBalance))}
+                      </span>
+                    </div>
+                  )}
+                  <div className="pt-1 border-t border-zinc-800/80 flex items-center justify-between">
+                    <span className="text-zinc-500">Total Geral</span>
+                    <span className="font-bold text-zinc-200 tabular-nums">
+                      {formatHidden(formatCurrency(totalPatrimonyBalance))}
+                    </span>
+                  </div>
                 </div>
               )}
             </div>

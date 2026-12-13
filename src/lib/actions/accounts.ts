@@ -2,7 +2,7 @@
 
 import { createClient, getAuthenticatedUser } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
-import { Account, AccountType, AccountYieldType, FinancialScope } from '@/types/database';
+import { Account, AccountRole, AccountType, AccountYieldType, FinancialScope } from '@/types/database';
 import {
   resolveAccountYieldConfig,
   calculateProjectedYield,
@@ -31,14 +31,14 @@ export async function getAccounts(): Promise<AccountWithBalance[]> {
     throw new Error('Não autenticado');
   }
 
-  // Busca as contas com seleção explícita de colunas (com fallback caso reserva de emergência não esteja migrada)
+  // Busca as contas com seleção explícita de colunas (com fallback caso caixinhas/reserva não estejam migradas)
   let { data: accounts, error: accountsError } = await supabase
     .from('accounts')
-    .select('id, user_id, name, type, color, initial_balance, yield_type, yield_rate, is_emergency_reserve, emergency_target_amount, created_at, updated_at')
+    .select('id, user_id, name, type, color, initial_balance, yield_type, yield_rate, account_role, is_emergency_reserve, emergency_target_amount, created_at, updated_at')
     .eq('user_id', user.id)
     .order('created_at', { ascending: true });
 
-  if (accountsError && accountsError.message?.includes('emergency')) {
+  if (accountsError && (accountsError.message?.includes('emergency') || accountsError.message?.includes('account_role'))) {
     const retry = await supabase
       .from('accounts')
       .select('id, user_id, name, type, color, initial_balance, yield_type, yield_rate, created_at, updated_at')
@@ -156,6 +156,7 @@ export async function createAccount(formData: {
   color?: string;
   yield_type?: AccountYieldType;
   yield_rate?: number;
+  account_role?: AccountRole;
   is_emergency_reserve?: boolean;
   emergency_target_amount?: number | null;
 }) {
@@ -163,6 +164,9 @@ export async function createAccount(formData: {
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) throw new Error('Não autenticado');
+
+  const resolvedRole: AccountRole =
+    formData.account_role || (formData.is_emergency_reserve ? 'emergency_reserve' : 'operational');
 
   const baseRow = {
     user_id: user.id,
@@ -176,9 +180,8 @@ export async function createAccount(formData: {
     ...baseRow,
     ...(formData.yield_type ? { yield_type: formData.yield_type } : {}),
     ...(formData.yield_rate !== undefined ? { yield_rate: formData.yield_rate } : {}),
-    ...(formData.is_emergency_reserve !== undefined
-      ? { is_emergency_reserve: formData.is_emergency_reserve }
-      : {}),
+    account_role: resolvedRole,
+    is_emergency_reserve: resolvedRole === 'emergency_reserve',
     ...(formData.emergency_target_amount !== undefined
       ? { emergency_target_amount: formData.emergency_target_amount }
       : {}),
@@ -190,7 +193,12 @@ export async function createAccount(formData: {
     .select()
     .single();
 
-  if (error && (error.message?.includes('yield_') || error.message?.includes('emergency'))) {
+  if (
+    error &&
+    (error.message?.includes('yield_') ||
+      error.message?.includes('emergency') ||
+      error.message?.includes('account_role'))
+  ) {
     const retry = await supabase.from('accounts').insert(baseRow).select().single();
     data = retry.data;
     error = retry.error;
@@ -215,6 +223,7 @@ export async function updateAccount(
     color?: string;
     yield_type?: AccountYieldType;
     yield_rate?: number;
+    account_role?: AccountRole;
     is_emergency_reserve?: boolean;
     emergency_target_amount?: number | null;
   }
@@ -233,12 +242,24 @@ export async function updateAccount(
     color: formData.color,
   };
 
+  const resolvedRole: AccountRole | undefined =
+    formData.account_role !== undefined
+      ? formData.account_role
+      : formData.is_emergency_reserve !== undefined
+      ? formData.is_emergency_reserve
+        ? 'emergency_reserve'
+        : 'operational'
+      : undefined;
+
   const fullUpdates: Record<string, unknown> = {
     ...baseUpdates,
     ...(formData.yield_type !== undefined ? { yield_type: formData.yield_type } : {}),
     ...(formData.yield_rate !== undefined ? { yield_rate: formData.yield_rate } : {}),
-    ...(formData.is_emergency_reserve !== undefined
-      ? { is_emergency_reserve: formData.is_emergency_reserve }
+    ...(resolvedRole !== undefined
+      ? {
+          account_role: resolvedRole,
+          is_emergency_reserve: resolvedRole === 'emergency_reserve',
+        }
       : {}),
     ...(formData.emergency_target_amount !== undefined
       ? { emergency_target_amount: formData.emergency_target_amount }
@@ -251,7 +272,12 @@ export async function updateAccount(
     .eq('id', id)
     .eq('user_id', user.id);
 
-  if (error && (error.message?.includes('yield_') || error.message?.includes('emergency'))) {
+  if (
+    error &&
+    (error.message?.includes('yield_') ||
+      error.message?.includes('emergency') ||
+      error.message?.includes('account_role'))
+  ) {
     const retry = await supabase
       .from('accounts')
       .update(baseUpdates)

@@ -7,6 +7,7 @@ export type Json =
   | Json[];
 
 export type AccountType = 'checking' | 'wallet' | 'savings' | 'investment';
+export type AccountRole = 'operational' | 'pocket_bills' | 'pocket_goal' | 'emergency_reserve';
 export type AccountYieldType = 'none' | 'cdi_percent' | 'monthly_percent';
 export type TransactionType = 'income' | 'expense' | 'transfer';
 export type PaymentMethod = 'cash' | 'debit' | 'credit' | 'pix' | 'transfer';
@@ -23,6 +24,7 @@ export interface Account {
   color: string;
   yield_type?: AccountYieldType;
   yield_rate?: number;
+  account_role?: AccountRole;
   is_emergency_reserve?: boolean;
   emergency_target_amount?: number | null;
   created_at: string;
@@ -53,6 +55,12 @@ export interface Category {
   created_at: string;
 }
 
+export interface RecurrenceAllocationRule {
+  target_account_id: string;
+  amount: number;
+  label?: string;
+}
+
 export interface Recurrence {
   id: string;
   user_id: string;
@@ -61,16 +69,19 @@ export interface Recurrence {
   type: 'income' | 'expense';
   category_id: string | null;
   account_id: string | null;
+  reserved_account_id?: string | null;
   credit_card_id: string | null;
   due_day: number;
   frequency: RecurrenceFrequency;
   active: boolean;
   scope?: FinancialScope;
+  allocation_rules?: RecurrenceAllocationRule[];
   created_at: string;
   updated_at: string;
   // Campos populados via joins
   category?: Category | null;
   account?: Account | null;
+  reserved_account?: Account | null;
   credit_card?: CreditCard | null;
 }
 
@@ -85,6 +96,7 @@ export interface Transaction {
   due_date: string;
   category_id: string | null;
   account_id: string | null;
+  reserved_account_id?: string | null;
   credit_card_id: string | null;
   recurrence_id: string | null;
   installment_group_id: string | null;
@@ -99,6 +111,7 @@ export interface Transaction {
   // Campos populados via joins
   category?: Category | null;
   account?: Account | null;
+  reserved_account?: Account | null;
   credit_card?: CreditCard | null;
 }
 

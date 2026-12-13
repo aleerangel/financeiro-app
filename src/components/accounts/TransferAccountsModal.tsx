@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { X, ArrowLeftRight } from 'lucide-react';
 import { AccountWithBalance, transferBetweenAccounts } from '@/lib/actions/accounts';
+import { resolveAccountRole } from '@/lib/account-reserve-utils';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { parseCurrencyInputToNumber } from '@/lib/currency-mask';
 import { formatCurrency } from '@/lib/utils';
@@ -108,11 +109,22 @@ function TransferAccountsDialog({
               className="w-full px-3.5 py-2.5 rounded-xl bg-[#080B11] border border-[#1E293B] text-sm text-[#F8FAFC] focus:outline-none focus:border-[#FACC15]/50 transition"
               required
             >
-              {accounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>
-                  {acc.is_emergency_reserve ? `🛡️ ${acc.name} (Reserva)` : acc.name} — {formatCurrency(acc.current_balance)}
-                </option>
-              ))}
+              {accounts.map((acc) => {
+                const role = resolveAccountRole(acc);
+                const tag =
+                  role === 'emergency_reserve'
+                    ? '🛡️ Reserva'
+                    : role === 'pocket_bills'
+                    ? '📦 Caixinha Contas'
+                    : role === 'pocket_goal'
+                    ? '🎯 Caixinha Meta'
+                    : '💵 Livre';
+                return (
+                  <option key={acc.id} value={acc.id}>
+                    {tag}: {acc.name} — {formatCurrency(acc.current_balance)}
+                  </option>
+                );
+              })}
             </select>
           </div>
 
@@ -126,11 +138,22 @@ function TransferAccountsDialog({
               className="w-full px-3.5 py-2.5 rounded-xl bg-[#080B11] border border-[#1E293B] text-sm text-[#F8FAFC] focus:outline-none focus:border-[#FACC15]/50 transition"
               required
             >
-              {accounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>
-                  {acc.is_emergency_reserve ? `🛡️ ${acc.name} (Reserva)` : acc.name} — {formatCurrency(acc.current_balance)}
-                </option>
-              ))}
+              {accounts.map((acc) => {
+                const role = resolveAccountRole(acc);
+                const tag =
+                  role === 'emergency_reserve'
+                    ? '🛡️ Reserva'
+                    : role === 'pocket_bills'
+                    ? '📦 Caixinha Contas'
+                    : role === 'pocket_goal'
+                    ? '🎯 Caixinha Meta'
+                    : '💵 Livre';
+                return (
+                  <option key={acc.id} value={acc.id}>
+                    {tag}: {acc.name} — {formatCurrency(acc.current_balance)}
+                  </option>
+                );
+              })}
             </select>
           </div>
 

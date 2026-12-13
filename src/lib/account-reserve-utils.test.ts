@@ -27,8 +27,26 @@ describe('account-reserve-utils', () => {
     expect(result.reserveAccounts).toHaveLength(1);
     expect(result.operationalBalance).toBe(3000);
     expect(result.reserveBalance).toBe(12000);
+    expect(result.totalPatrimonyBalance).toBe(15000);
     expect(result.reserveTarget).toBe(20000);
     expect(result.reserveProgressPct).toBe(60);
+  });
+
+  it('separa caixinhas de contas e objetivos da conta livre e da reserva', () => {
+    const mixed = [
+      { id: 'op-1', current_balance: 800, account_role: 'operational' as const },
+      { id: 'cx-1', current_balance: 1000, account_role: 'pocket_bills' as const },
+      { id: 'cx-2', current_balance: 500, account_role: 'pocket_goal' as const },
+      { id: 'res-1', current_balance: 5000, account_role: 'emergency_reserve' as const },
+    ];
+    const result = splitOperationalAndReserveAccounts(mixed);
+
+    expect(result.operationalBalance).toBe(800);
+    expect(result.pocketsBalance).toBe(1500);
+    expect(result.reserveBalance).toBe(5000);
+    expect(result.totalPatrimonyBalance).toBe(7300);
+    expect(result.billPocketAccounts).toHaveLength(1);
+    expect(result.goalPocketAccounts).toHaveLength(1);
   });
 
   it('identifica transações internas da reserva e transferências para isolamento de receitas/despesas', () => {

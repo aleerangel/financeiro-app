@@ -16,6 +16,7 @@ import {
   isBusinessTransaction,
   stripScopeTagFromNotes,
 } from '@/lib/business-scope-utils';
+import { splitOperationalAndReserveAccounts } from '@/lib/account-reserve-utils';
 import { getTodayYMD, getZonedYMD } from '@/lib/date-utils';
 import { useOptionalMobileNavigation } from '@/context/MobileNavigationContext';
 import { useBusinessProfile } from '@/context/BusinessProfileContext';
@@ -90,9 +91,17 @@ function TransactionModalDialog({
     transaction?.transaction_date ||
     getTodayYMD();
   const [date, setDate] = useState(initialDate);
+  const { operationalAccounts, isolatedAccounts } = useMemo(
+    () => splitOperationalAndReserveAccounts(accounts),
+    [accounts]
+  );
+
   const [categoryId, setCategoryId] = useState<string>(
     transaction?.category_id ||
       (initialScope === 'business' && defaultBizCategory ? defaultBizCategory.id : '')
+  );
+  const [reservedAccountId, setReservedAccountId] = useState<string>(
+    transaction?.reserved_account_id || ''
   );
   const [accountId, setAccountId] = useState<string>(
     transaction?.account_id || accounts[0]?.id || ''
@@ -206,6 +215,8 @@ function TransactionModalDialog({
           due_date: date,
           category_id: categoryId || null,
           account_id: tab !== 'credit' ? accountId || null : null,
+          reserved_account_id:
+            tab === 'expense' && !isPaid ? reservedAccountId || null : null,
           credit_card_id: tab === 'credit' ? cardId || null : null,
           is_paid: tab === 'credit' ? transaction.is_paid : isPaid,
           paid_at: tab !== 'credit' && isPaid ? `${date}T12:00:00.000Z` : undefined,
@@ -223,6 +234,8 @@ function TransactionModalDialog({
           due_date: date,
           category_id: categoryId || null,
           account_id: tab !== 'credit' ? accountId || null : null,
+          reserved_account_id:
+            tab === 'expense' && !isPaid ? reservedAccountId || null : null,
           credit_card_id: tab === 'credit' ? cardId || null : null,
           total_installments: tab === 'credit' ? installments : 1,
           is_paid: tab === 'credit' ? false : isPaid,
@@ -488,10 +501,7 @@ function TransactionModalDialog({
                   onChange={(e) => setAccountId(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#080B11] border border-[#1E293B] text-sm text-[#F8FAFC] focus:outline-none focus:border-[#FACC15]/50 transition"
                 >
-                  {(accounts.some((a) => !a.is_emergency_reserve)
-                    ? accounts.filter((a) => !a.is_emergency_reserve)
-                    : accounts
-                  ).map((a) => (
+                  {(operationalAccounts.length > 0 ? operationalAccounts : accounts).map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name}
                     </option>
@@ -510,6 +520,30 @@ function TransactionModalDialog({
                   <option value="false">{tab === 'income' ? 'A Receber' : 'Pendente'}</option>
                 </select>
               </div>
+            </div>
+          )}
+
+          {/* Dinheiro Separado na Caixinha (apenas para saídas pendentes fora do cartão) */}
+          {tab === 'expense' && !isPaid && isolatedAccounts.length > 0 && (
+            <div className="p-3 bg-[#080B11]/80 border border-sky-500/25 rounded-xl space-y-1.5">
+              <label className="block text-[11px] font-semibold text-sky-300">
+                📦 Dinheiro já separado em caixinha? (opcional)
+              </label>
+              <select
+                value={reservedAccountId}
+                onChange={(e) => setReservedAccountId(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg bg-[#0D121F] border border-[#1E293B] text-xs text-[#F8FAFC] focus:outline-none focus:border-sky-400/50 transition"
+              >
+                <option value="">Não separado (sairá da conta livre)</option>
+                {isolatedAccounts.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[10px] text-[#94A3B8]">
+                Continua pendente, não desconta duas vezes do saldo livre e debita desta caixinha ao pagar.
+              </p>
             </div>
           )}
 

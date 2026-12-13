@@ -18,6 +18,7 @@ export interface CreateTransactionInput {
   due_date?: string;
   category_id?: string | null;
   account_id?: string | null;
+  reserved_account_id?: string | null;
   credit_card_id?: string | null;
   total_installments?: number;
   is_paid?: boolean;
@@ -34,6 +35,7 @@ export interface UpdateTransactionInput {
   due_date?: string;
   category_id?: string | null;
   account_id?: string | null;
+  reserved_account_id?: string | null;
   credit_card_id?: string | null;
   is_paid?: boolean;
   paid_at?: string | null;
@@ -212,9 +214,16 @@ export async function createTransaction(input: CreateTransactionInput) {
 
     let { error: insertError } = await supabase
       .from('transactions')
-      .insert({ ...baseRow, scope });
+      .insert({
+        ...baseRow,
+        scope,
+        ...(input.reserved_account_id ? { reserved_account_id: input.reserved_account_id } : {}),
+      });
 
-    if (insertError && insertError.message?.includes('scope')) {
+    if (
+      insertError &&
+      (insertError.message?.includes('scope') || insertError.message?.includes('reserved_account_id'))
+    ) {
       const retry = await supabase.from('transactions').insert(baseRow);
       insertError = retry.error;
     }
@@ -243,6 +252,7 @@ export async function updateTransaction(id: string, input: UpdateTransactionInpu
   if (input.due_date !== undefined) updates.due_date = input.due_date;
   if (input.category_id !== undefined) updates.category_id = input.category_id;
   if (input.account_id !== undefined) updates.account_id = input.account_id;
+  if (input.reserved_account_id !== undefined) updates.reserved_account_id = input.reserved_account_id;
   if (input.credit_card_id !== undefined) updates.credit_card_id = input.credit_card_id;
 
   // Se for compra no cartão de crédito com alteração de data da compra, recalcula o vencimento da fatura
@@ -339,8 +349,13 @@ export async function updateTransaction(id: string, input: UpdateTransactionInpu
     `)
     .single();
 
-  if (error && input.scope !== undefined && error.message?.includes('scope')) {
-    delete updates.scope;
+  if (
+    error &&
+    ((input.scope !== undefined && error.message?.includes('scope')) ||
+      (input.reserved_account_id !== undefined && error.message?.includes('reserved_account_id')))
+  ) {
+    if (error.message?.includes('scope')) delete updates.scope;
+    if (error.message?.includes('reserved_account_id')) delete updates.reserved_account_id;
     const retry = await supabase
       .from('transactions')
       .update(updates)
@@ -391,15 +406,29 @@ export async function toggleTransactionPaid(id: string, is_paid: boolean) {
       updatePayload.account_id = null;
     }
   } else {
-    // Se for compra de cartão marcada como paga sem conta vinculada, vincula à conta bancária padrão
-    const { data: current } = await supabase
+    // Se for compra de cartão marcada como paga sem conta vinculada, vincula à conta bancária padrão.
+    // Se for saída pendente vinculada a uma caixinha (reserved_account_id), debita diretamente daquela caixinha.
+    const { data: initialCurrent, error: curErr } = await supabase
       .from('transactions')
-      .select('credit_card_id, account_id')
+      .select('credit_card_id, account_id, reserved_account_id, type')
       .eq('id', id)
       .eq('user_id', user.id)
       .single();
+    let current = initialCurrent;
 
-    if (current?.credit_card_id && !current.account_id) {
+    if (curErr && curErr.message?.includes('reserved_account_id')) {
+      const retry = await supabase
+        .from('transactions')
+        .select('credit_card_id, account_id, type')
+        .eq('id', id)
+        .eq('user_id', user.id)
+        .single();
+      current = retry.data as typeof current;
+    }
+
+    if (current?.type === 'expense' && !current.credit_card_id && current.reserved_account_id) {
+      updatePayload.account_id = current.reserved_account_id;
+    } else if (current?.credit_card_id && !current.account_id) {
       const { data: defaultAcc } = await supabase
         .from('accounts')
         .select('id')
@@ -426,6 +455,30 @@ export async function toggleTransactionPaid(id: string, is_paid: boolean) {
   revalidatePath('/dashboard');
   revalidatePath('/contas');
   revalidatePath('/cartoes');
+}
+
+export async function setTransactionReservedAccount(
+  id: string,
+  reserved_account_id: string | null
+) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+
+  if (!user) throw new Error('Não autenticado');
+
+  const { error } = await supabase
+    .from('transactions')
+    .update({ reserved_account_id })
+    .eq('id', id)
+    .eq('user_id', user.id);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  revalidatePath('/transacoes');
+  revalidatePath('/dashboard');
+  revalidatePath('/contas');
 }
 
 export async function deleteTransaction(id: string, deleteEntireGroup: boolean = false) {

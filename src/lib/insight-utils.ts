@@ -1,11 +1,20 @@
 import { formatCurrency } from './utils';
 import { getTodayYMD, getZonedParts } from './date-utils';
+import { AccountRole } from '@/types/database';
 
 export interface SpendingTxLike {
   type: string;
   amount: number | string;
   is_paid: boolean;
   due_date?: string | null;
+  reserved_account_id?: string | null;
+}
+
+export interface SpendingPocketLike {
+  id: string;
+  current_balance?: number | null;
+  account_role?: AccountRole | null;
+  is_emergency_reserve?: boolean | null;
 }
 
 export interface SpendingLimitParams {
@@ -17,6 +26,7 @@ export interface SpendingLimitParams {
   paidExpense: number;
   currentMonthTransactions?: SpendingTxLike[];
   nextMonthTransactions?: SpendingTxLike[];
+  pocketAccounts?: SpendingPocketLike[];
   referenceMonth?: number;
   referenceYear?: number;
   todayYMD?: string;
@@ -31,6 +41,7 @@ export interface SpendingLimitInsight {
   realAccountFree: number;
   monthlyFlowFree: number;
   reservedNextMonthExpenses: number;
+  totalCoveredByPockets: number;
   horizonDate?: string;
 }
 
@@ -54,6 +65,7 @@ export function calculateSpendingLimitInsight({
   paidExpense,
   currentMonthTransactions,
   nextMonthTransactions,
+  pocketAccounts,
   referenceMonth,
   referenceYear,
   todayYMD,
@@ -64,6 +76,42 @@ export function calculateSpendingLimitInsight({
   const recInc = Math.max(0, Number(receivedIncome) || 0);
   const pendInc = Math.max(0, Number(pendingIncome) || 0);
   const pdExp = Math.max(0, Number(paidExpense) || 0);
+
+  // Mapa de saldo das caixinhas/reserva para cobertura sem bitributação
+  const pocketBalanceMap = new Map<string, number>();
+  for (const p of pocketAccounts || []) {
+    pocketBalanceMap.set(p.id, Math.max(0, Number(p.current_balance || 0)));
+  }
+
+  const computeEffectiveObligations = (txs: SpendingTxLike[]) => {
+    let unreserved = 0;
+    const reservedByPocket = new Map<string, number>();
+    for (const t of txs) {
+      const amt = Number(t.amount) || 0;
+      if (t.reserved_account_id && pocketBalanceMap.has(t.reserved_account_id)) {
+        reservedByPocket.set(
+          t.reserved_account_id,
+          (reservedByPocket.get(t.reserved_account_id) || 0) + amt
+        );
+      } else {
+        unreserved += amt;
+      }
+    }
+
+    let covered = 0;
+    let uncoveredFromPockets = 0;
+    for (const [pocketId, reservedSum] of reservedByPocket.entries()) {
+      const pocketBal = pocketBalanceMap.get(pocketId) || 0;
+      covered += Math.min(pocketBal, reservedSum);
+      uncoveredFromPockets += Math.max(0, reservedSum - pocketBal);
+    }
+
+    return {
+      effectiveTotal: unreserved + uncoveredFromPockets,
+      covered,
+      rawTotal: unreserved + Array.from(reservedByPocket.values()).reduce((a, b) => a + b, 0),
+    };
+  };
 
   // Determina o horizonte de proteção (próxima receita prevista ou dia 10 do mês seguinte)
   const zonedNow = getZonedParts();
@@ -76,7 +124,9 @@ export function calculateSpendingLimitInsight({
 
   let horizonDate: string | undefined;
   let reservedNextMonthExpenses = 0;
-  let pendingCurrentUntilHorizon = currPendingExp;
+  let effectiveCurrentPending = currPendingExp;
+  let effectiveCurrentUntilHorizon = currPendingExp;
+  let totalCoveredByPockets = 0;
 
   if (currentMonthTransactions || nextMonthTransactions) {
     const allUpcomingIncomes = [
@@ -96,46 +146,54 @@ export function calculateSpendingLimitInsight({
     const nextIncomeDate = allUpcomingIncomes[0];
     horizonDate = nextIncomeDate || fallbackNextMonthHorizon;
 
-    // Se a próxima receita é ainda neste mês, reserva contas pendentes vencidas até ela
-    // (ou todas se houver déficit de caixa posterior no mesmo mês)
-    if (currentMonthTransactions && nextIncomeDate && nextIncomeDate <= `${refY}-${String(refM + 1).padStart(2, '0')}-31`) {
-      pendingCurrentUntilHorizon = currentMonthTransactions
-        .filter(
-          (t) =>
-            t.type === 'expense' &&
-            !t.is_paid &&
-            (!t.due_date || t.due_date <= nextIncomeDate)
-        )
-        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-    }
+    const currentMonthUnpaidExpenses = (currentMonthTransactions || []).filter(
+      (t) => t.type === 'expense' && !t.is_paid
+    );
+    const currentUntilHorizonExpenses =
+      nextIncomeDate && nextIncomeDate <= `${refY}-${String(refM + 1).padStart(2, '0')}-31`
+        ? currentMonthUnpaidExpenses.filter((t) => !t.due_date || t.due_date <= nextIncomeDate)
+        : currentMonthUnpaidExpenses;
 
-    // Despesas e faturas do próximo mês até o horizonte (próxima receita ou dia 10)
-    if (nextMonthTransactions) {
-      reservedNextMonthExpenses = nextMonthTransactions
-        .filter(
-          (t) =>
-            t.type === 'expense' &&
-            !t.is_paid &&
-            t.due_date &&
-            t.due_date <= horizonDate!
-        )
-        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+    const nextMonthHorizonExpenses = (nextMonthTransactions || []).filter(
+      (t) =>
+        t.type === 'expense' &&
+        !t.is_paid &&
+        t.due_date &&
+        t.due_date <= horizonDate!
+    );
+
+    // Avalia cobertura de caixinhas conjuntamente no horizonte (mês atual + início próx. mês)
+    const fullHorizonResult = computeEffectiveObligations([
+      ...currentMonthUnpaidExpenses,
+      ...nextMonthHorizonExpenses,
+    ]);
+    const currentOnlyResult = computeEffectiveObligations(currentMonthUnpaidExpenses);
+    const currentUntilHorizonResult = computeEffectiveObligations(currentUntilHorizonExpenses);
+
+    totalCoveredByPockets = fullHorizonResult.covered;
+    if (currentMonthTransactions) {
+      effectiveCurrentPending = currentOnlyResult.effectiveTotal;
+      effectiveCurrentUntilHorizon = currentUntilHorizonResult.effectiveTotal;
     }
+    reservedNextMonthExpenses = Math.max(
+      0,
+      fullHorizonResult.effectiveTotal - currentOnlyResult.effectiveTotal
+    );
   }
 
-  // 1. Caixa Real Livre até a próxima receita (descontando pendências atuais + reservas do próx. mês)
+  // 1. Caixa Real Livre até a próxima receita (descontando apenas o que NÃO está coberto em caixinhas)
   const realAccountFreeUntilHorizon =
-    balance - (pendingCurrentUntilHorizon + currOpenInv + reservedNextMonthExpenses);
+    balance - (effectiveCurrentUntilHorizon + currOpenInv + reservedNextMonthExpenses);
 
-  // 2. Caixa Projetado até o fechamento (inclui receitas pendentes do mês atual e todas despesas do mês + próx mês reservado)
+  // 2. Caixa Projetado até o fechamento
   const endOfMonthCashFree =
-    balance + pendInc - (currPendingExp + currOpenInv + reservedNextMonthExpenses);
+    balance + pendInc - (effectiveCurrentPending + currOpenInv + reservedNextMonthExpenses);
 
   const realAccountFree = Math.min(realAccountFreeUntilHorizon, endOfMonthCashFree);
 
   // 3. Fluxo do Mês (quando há receita registrada/prevista no mês)
   const totalMonthIncome = recInc + pendInc;
-  const totalMonthExpense = pdExp + currPendingExp + currOpenInv;
+  const totalMonthExpense = pdExp + effectiveCurrentPending + currOpenInv;
   const hasMonthIncome = totalMonthIncome > 0;
   const monthlyFlowFree = hasMonthIncome
     ? totalMonthIncome - totalMonthExpense
@@ -162,6 +220,7 @@ export function calculateSpendingLimitInsight({
       realAccountFree,
       monthlyFlowFree,
       reservedNextMonthExpenses,
+      totalCoveredByPockets,
       horizonDate,
     };
   }
@@ -179,6 +238,7 @@ export function calculateSpendingLimitInsight({
       realAccountFree,
       monthlyFlowFree,
       reservedNextMonthExpenses,
+      totalCoveredByPockets,
       horizonDate,
     };
   }
@@ -198,9 +258,15 @@ export function calculateSpendingLimitInsight({
     detail = `Já reservando ${formatCurrency(reservedNextMonthExpenses)} do próx. mês (até ${formatShortBrDate(horizonDate)})`;
   } else if (isLimitedByBalance) {
     detail =
-      currPendingExp + currOpenInv > 0
-        ? `Saldo livre após descontar ${formatCurrency(currPendingExp + currOpenInv)} pendentes`
+      effectiveCurrentPending + currOpenInv > 0
+        ? `Saldo livre após descontar ${formatCurrency(effectiveCurrentPending + currOpenInv)} pendentes`
         : 'Limitado pelo saldo disponível em contas';
+  } else if (totalCoveredByPockets > 0) {
+    detail = `${formatCurrency(totalCoveredByPockets)} já cobertos em caixinhas`;
+  }
+
+  if (totalCoveredByPockets > 0 && (isLimitedByNextMonth || isLimitedByBalance)) {
+    detail += ` • ${formatCurrency(totalCoveredByPockets)} em caixinhas`;
   }
 
   return {
@@ -212,6 +278,7 @@ export function calculateSpendingLimitInsight({
     realAccountFree,
     monthlyFlowFree,
     reservedNextMonthExpenses,
+    totalCoveredByPockets,
     horizonDate,
   };
 }

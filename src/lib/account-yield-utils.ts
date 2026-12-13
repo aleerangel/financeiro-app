@@ -1,4 +1,4 @@
-import { Account, AccountYieldType, Transaction } from '@/types/database';
+import { Account, AccountRole, AccountYieldType, Transaction } from '@/types/database';
 import { getZonedParts } from './date-utils';
 
 /**
@@ -130,6 +130,7 @@ export function calculatePendingProjectedYield(
     estimated_monthly_yield?: number;
     total_yield_current_month?: number;
     is_emergency_reserve?: boolean | null;
+    account_role?: AccountRole | null;
   }>,
   targetMonth: number,
   targetYear: number,
@@ -139,8 +140,10 @@ export function calculatePendingProjectedYield(
 ): number {
   if (!accounts || accounts.length === 0) return 0;
 
-  // Contas de Reserva de Emergência ficam isoladas do fluxo e projeções mensais
-  const operationalAccounts = accounts.filter((a) => !a.is_emergency_reserve);
+  // Contas de Caixinha e Reserva de Emergência ficam isoladas do fluxo e projeções mensais
+  const operationalAccounts = accounts.filter(
+    (a) => !a.is_emergency_reserve && (!a.account_role || a.account_role === 'operational')
+  );
   if (operationalAccounts.length === 0) return 0;
 
   // Mês no passado: nenhum rendimento futuro pendente

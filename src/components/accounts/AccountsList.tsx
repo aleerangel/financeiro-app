@@ -7,7 +7,7 @@ import { Plus, Wallet, Landmark, PiggyBank, TrendingUp, MoreVertical, Pencil, Tr
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { AccountWithBalance, deleteAccount } from '@/lib/actions/accounts';
-import { splitOperationalAndReserveAccounts } from '@/lib/account-reserve-utils';
+import { splitOperationalAndReserveAccounts, resolveAccountRole } from '@/lib/account-reserve-utils';
 import { formatCurrency } from '@/lib/utils';
 
 const AccountModal = dynamic(
@@ -50,9 +50,12 @@ export function AccountsList({ initialAccounts }: AccountsListProps) {
 
   const {
     operationalAccounts,
+    pocketAccounts,
     reserveAccounts,
     operationalBalance,
+    pocketsBalance,
     reserveBalance,
+    totalPatrimonyBalance,
     reserveTarget,
     reserveProgressPct,
   } = splitOperationalAndReserveAccounts(initialAccounts);
@@ -132,11 +135,18 @@ export function AccountsList({ initialAccounts }: AccountsListProps) {
         <div className="flex flex-col justify-between gap-4 p-5 bg-[#0D121F] border border-[#1E293B] rounded-2xl">
           <div>
             <span className="text-xs uppercase tracking-wider text-[#94A3B8] font-semibold">
-              Saldo Disponível em Contas
+              Saldo Livre em Contas
             </span>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-[#F8FAFC] mt-1 tabular-nums">
               {formatCurrency(totalBalance)}
             </h2>
+            <p className="text-[11px] text-[#94A3B8] mt-1 tabular-nums">
+              Caixinhas: <strong className="text-sky-300">{formatCurrency(pocketsBalance)}</strong> • Reserva:{' '}
+              <strong className="text-[#FACC15]">{formatCurrency(reserveBalance)}</strong>
+            </p>
+            <p className="text-[11px] text-[#64748B] mt-0.5 tabular-nums">
+              Total Geral: <strong className="text-[#CBD5E1]">{formatCurrency(totalPatrimonyBalance)}</strong>
+            </p>
           </div>
 
           <div className="flex items-center gap-2">
@@ -353,6 +363,176 @@ export function AccountsList({ initialAccounts }: AccountsListProps) {
             <Landmark className="w-10 h-10 mx-auto mb-2 opacity-40" />
             <p className="text-sm font-medium">Nenhuma conta operacional encontrada.</p>
             <p className="text-xs text-[#64748B] mt-1">Clique em &quot;Nova Conta&quot; para cadastrar sua primeira carteira ou banco.</p>
+          </div>
+        )}
+      </div>
+
+      {/* Seção: Caixinhas (Contas & Objetivos) */}
+      <div className="p-5 bg-[#0D121F] border border-sky-500/25 rounded-2xl space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-sky-500/10 border border-sky-500/25 flex items-center justify-center text-sky-400 shrink-0">
+              <PiggyBank className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base font-bold text-[#F8FAFC]">Caixinhas</h2>
+                <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-sky-500/10 text-sky-300 border border-sky-500/25 rounded-full">
+                  Separadas do Saldo Livre
+                </span>
+              </div>
+              <p className="text-xs text-[#94A3B8] mt-0.5">
+                Organize valores para pagar contas futuras (ex: financiamento) ou realizar objetivos (ex: casamento).
+              </p>
+            </div>
+          </div>
+
+          <div className="text-left sm:text-right shrink-0">
+            <span className="text-[11px] uppercase tracking-wider text-[#94A3B8] font-semibold block">
+              Total em Caixinhas
+            </span>
+            <span className="text-2xl font-extrabold text-sky-300 tabular-nums">
+              {formatCurrency(pocketsBalance)}
+            </span>
+          </div>
+        </div>
+
+        {pocketAccounts.length === 0 ? (
+          <div className="py-5 px-4 text-center bg-[#080B11]/60 border border-dashed border-[#1E293B] rounded-xl">
+            <p className="text-xs text-[#94A3B8]">
+              Nenhuma caixinha criada ainda. Crie uma conta com função &ldquo;Caixinha Contas&rdquo; ou &ldquo;Caixinha Meta&rdquo;.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setAccountToEdit(null);
+                setModalOpen(true);
+              }}
+              className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-sky-300 hover:text-sky-200 transition"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Criar Caixinha
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {pocketAccounts.map((account) => {
+              const firstOperational = operationalAccounts[0];
+              const role = resolveAccountRole(account);
+              const target = Number(account.emergency_target_amount || 0);
+              const pct =
+                target > 0
+                  ? Math.min(100, Math.max(0, Math.round((account.current_balance / target) * 100)))
+                  : 0;
+              const hasYieldConfig = Boolean(
+                account.yield_type && account.yield_type !== 'none' && (account.yield_rate ?? 0) > 0
+              );
+
+              return (
+                <div
+                  key={account.id}
+                  className="relative p-4 bg-[#080B11] border border-[#1E293B] rounded-xl flex flex-col justify-between space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-bold text-[#F8FAFC] text-sm truncate">{account.name}</h3>
+                        <span className="px-2 py-0.5 text-[10px] font-semibold bg-sky-500/10 text-sky-300 border border-sky-500/20 rounded-full">
+                          {role === 'pocket_bills' ? 'Contas' : 'Objetivo'}
+                        </span>
+                        {hasYieldConfig && (
+                          <span className="px-2 py-0.5 text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-full">
+                            {account.yield_label}
+                          </span>
+                        )}
+                      </div>
+                      {target > 0 && (
+                        <p className="text-[11px] text-[#94A3B8] mt-0.5 tabular-nums">
+                          Meta: {formatCurrency(target)} ({pct}%)
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleEdit(account)}
+                        className="p-1.5 text-[#94A3B8] hover:text-[#F8FAFC] rounded-lg hover:bg-[#151D30] transition"
+                        title="Editar Caixinha"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenBalanceModal(account, 'yield')}
+                        className="p-1.5 text-emerald-400 hover:bg-[#151D30] rounded-lg transition"
+                        title="Lançar Rendimento"
+                      >
+                        <TrendingUp className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {target > 0 && (
+                    <div className="w-full h-1.5 bg-[#1E293B] rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-sky-400 rounded-full transition-all duration-500"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between pt-2 border-t border-[#1E293B] gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenBalanceModal(account, 'adjust')}
+                      className="text-left group/res"
+                      title="Clique para ajustar saldo"
+                    >
+                      <span className="text-[10px] text-[#94A3B8] block">Saldo na Caixinha</span>
+                      <span className="text-base font-extrabold text-sky-300 group-hover/res:underline tabular-nums">
+                        {formatCurrency(account.current_balance)}
+                      </span>
+                    </button>
+
+                    <div className="flex items-center gap-1.5">
+                      {firstOperational && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTransferModalState({
+                              isOpen: true,
+                              fromId: firstOperational.id,
+                              toId: account.id,
+                              title: `Guardar em ${account.name}`,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 rounded-lg text-[11px] font-bold transition"
+                        >
+                          <ArrowUpRight className="w-3 h-3" />
+                          Guardar
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTransferModalState({
+                            isOpen: true,
+                            fromId: account.id,
+                            toId: firstOperational?.id,
+                            title: `Transferir de ${account.name}`,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#151D30] hover:bg-[#1E293B] text-[#F8FAFC] border border-[#1E293B] rounded-lg text-[11px] font-semibold transition"
+                      >
+                        <ArrowDownLeft className="w-3 h-3" />
+                        Mover
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

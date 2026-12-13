@@ -14,19 +14,22 @@ import {
   Loader2,
   ExternalLink,
 } from 'lucide-react';
-import { Transaction } from '@/types/database';
+import { Account, RecurrenceAllocationRule, Transaction } from '@/types/database';
 import { CreditCardWithUsage } from '@/lib/actions/credit-cards';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { getTodayYMD } from '@/lib/date-utils';
 import { getCardInvoiceStatus } from '@/lib/credit-card-utils';
 import { isBusinessTransaction } from '@/lib/business-scope-utils';
 import { toggleTransactionPaid } from '@/lib/actions/transactions';
+import { getRecurrenceAllocationRules } from '@/lib/actions/recurrences';
+import { RecurrenceAllocationPromptModal } from '@/components/recurrences/RecurrenceAllocationPromptModal';
 import { toast } from 'sonner';
 
 export interface UnifiedDailyPendingHubProps {
   pendingReceipts?: Transaction[];
   upcomingBills?: Transaction[];
   cards?: CreditCardWithUsage[];
+  accounts?: Account[];
   onReceiptConfirmed?: (id: string) => void;
   onBillPaid?: (id: string) => void;
   scopeFilter?: 'all' | 'business' | 'personal';
@@ -43,6 +46,8 @@ interface PendingItem {
   accountName?: string;
   cardName?: string;
   card?: CreditCardWithUsage;
+  recurrenceId?: string | null;
+  accountId?: string | null;
   isBusiness: boolean;
 }
 
@@ -86,6 +91,7 @@ export function UnifiedDailyPendingHub({
   pendingReceipts = [],
   upcomingBills = [],
   cards = [],
+  accounts = [],
   onReceiptConfirmed,
   onBillPaid,
   scopeFilter = 'all',
@@ -93,6 +99,11 @@ export function UnifiedDailyPendingHub({
 }: UnifiedDailyPendingHubProps) {
   const [expanded, setExpanded] = useState(false);
   const [actingId, setActingId] = useState<string | null>(null);
+  const [allocationPrompt, setAllocationPrompt] = useState<{
+    description: string;
+    sourceAccountId: string | null;
+    rules: RecurrenceAllocationRule[];
+  } | null>(null);
 
   const todayStr = useMemo(() => getTodayYMD(), []);
 
@@ -117,6 +128,8 @@ export function UnifiedDailyPendingHub({
         dueDate: tx.due_date,
         categoryName: tx.category?.name,
         accountName: tx.account?.name,
+        recurrenceId: tx.recurrence_id,
+        accountId: tx.account_id,
         isBusiness: isBiz,
       });
     }
@@ -196,6 +209,16 @@ export function UnifiedDailyPendingHub({
 
       if (item.kind === 'income') {
         toast.success(`Recebimento de ${formatCurrency(item.amount)} confirmado!`);
+        if (item.recurrenceId && accounts.length > 0) {
+          const rules = await getRecurrenceAllocationRules(item.recurrenceId).catch(() => []);
+          if (rules.length > 0) {
+            setAllocationPrompt({
+              description: item.description,
+              sourceAccountId: item.accountId || null,
+              rules,
+            });
+          }
+        }
         if (onReceiptConfirmed) onReceiptConfirmed(item.id);
       } else {
         toast.success(`Pagamento de ${formatCurrency(item.amount)} confirmado!`);
@@ -434,6 +457,20 @@ export function UnifiedDailyPendingHub({
             );
           })}
         </div>
+      )}
+
+      {allocationPrompt && (
+        <RecurrenceAllocationPromptModal
+          isOpen={Boolean(allocationPrompt)}
+          onClose={() => setAllocationPrompt(null)}
+          incomeDescription={allocationPrompt.description}
+          sourceAccountId={allocationPrompt.sourceAccountId}
+          accounts={accounts}
+          rules={allocationPrompt.rules}
+          onSuccess={() => {
+            if (onReceiptConfirmed) onReceiptConfirmed(allocationPrompt.description);
+          }}
+        />
       )}
     </div>
   );

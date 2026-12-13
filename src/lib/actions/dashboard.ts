@@ -1169,16 +1169,24 @@ export async function getGeneralDashboardData(
     ),
     // Saldo acumulado anterior ao período, calculado no banco
     supabase.rpc('get_account_prior_balance', { p_before: queryStartDate }),
-    // Metadados das contas para isolar Reservas de Emergência
+    // Metadados das contas para isolar Caixinhas e Reservas de Emergência
     supabase
       .from('accounts')
-      .select('id, initial_balance, is_emergency_reserve')
+      .select('id, initial_balance, is_emergency_reserve, account_role')
       .eq('user_id', user.id),
   ]);
 
   let reserveAccountIds = new Set<string>();
   if (!userAccountsMetaError && userAccountsMeta) {
     reserveAccountIds = getReserveAccountIdSet(userAccountsMeta);
+  } else if (userAccountsMetaError) {
+    const { data: fallbackAccs } = await supabase
+      .from('accounts')
+      .select('id, initial_balance, is_emergency_reserve')
+      .eq('user_id', user.id);
+    if (fallbackAccs) {
+      reserveAccountIds = getReserveAccountIdSet(fallbackAccs);
+    }
   }
 
   if (txError) console.error('Erro ao buscar transações:', txError);

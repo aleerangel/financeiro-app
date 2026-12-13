@@ -831,6 +831,7 @@ export function DashboardView({
           pendingReceipts={pendingReceipts}
           upcomingBills={upcomingBills}
           cards={initialCards}
+          accounts={accounts}
           onReceiptConfirmed={(id) => {
             setPendingReceipts((prev) => prev.filter((r) => r.id !== id));
             refreshData();

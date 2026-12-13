@@ -25,7 +25,10 @@ import {
   CreditCard,
   Category,
   FinancialScope,
+  RecurrenceAllocationRule,
 } from '@/types/database';
+import { getRecurrenceAllocationRules } from '@/lib/actions/recurrences';
+import { RecurrenceAllocationPromptModal } from '@/components/recurrences/RecurrenceAllocationPromptModal';
 import { useDateContext } from '@/context/DateContext';
 import {
   getTransactions,
@@ -125,6 +128,11 @@ export function TransactionsView({
   const [evolutionModalOpen, setEvolutionModalOpen] = useState<boolean>(false);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [allocationPrompt, setAllocationPrompt] = useState<{
+    description: string;
+    sourceAccountId: string | null;
+    rules: RecurrenceAllocationRule[];
+  } | null>(null);
   const [transactionToEdit, setTransactionToEdit] =
     useState<Transaction | null>(null);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
@@ -209,6 +217,17 @@ export function TransactionsView({
             : 'Despesa marcada como paga!'
           : 'Lançamento desmarcado (pendente)!'
       );
+
+      if (!t.is_paid && t.type === 'income' && t.recurrence_id) {
+        const rules = await getRecurrenceAllocationRules(t.recurrence_id).catch(() => []);
+        if (rules.length > 0) {
+          setAllocationPrompt({
+            description: t.description,
+            sourceAccountId: t.account_id,
+            rules,
+          });
+        }
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Erro ao atualizar status');
     } finally {
@@ -424,6 +443,12 @@ export function TransactionsView({
                   {t.current_installment}/{t.total_installments}
                 </span>
               )}
+              {t.type === 'expense' && !t.is_paid && t.reserved_account_id && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 shrink-0">
+                  📦 Separado:{' '}
+                  {initialAccounts.find((a) => a.id === t.reserved_account_id)?.name || 'Caixinha'}
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2 text-xs text-zinc-400 mt-0.5 flex-wrap">
@@ -576,6 +601,12 @@ export function TransactionsView({
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">
                 <Store className="w-2.5 h-2.5 shrink-0" />
                 <span className="truncate max-w-[90px]">{hasBusiness ? businessName : 'Negócio'}</span>
+              </span>
+            )}
+            {t.type === 'expense' && !t.is_paid && t.reserved_account_id && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 shrink-0">
+                📦 Separado:{' '}
+                {initialAccounts.find((a) => a.id === t.reserved_account_id)?.name || 'Caixinha'}
               </span>
             )}
 
@@ -973,6 +1004,18 @@ export function TransactionsView({
         defaultScope={modalDefaultScope}
         onSuccess={refreshData}
       />
+
+      {allocationPrompt && (
+        <RecurrenceAllocationPromptModal
+          isOpen={Boolean(allocationPrompt)}
+          onClose={() => setAllocationPrompt(null)}
+          incomeDescription={allocationPrompt.description}
+          sourceAccountId={allocationPrompt.sourceAccountId}
+          accounts={initialAccounts}
+          rules={allocationPrompt.rules}
+          onSuccess={refreshData}
+        />
+      )}
 
       {/* Modal de Evolução Anual por Categoria (Receitas ou Despesas) */}
       <CategoryEvolutionModal
