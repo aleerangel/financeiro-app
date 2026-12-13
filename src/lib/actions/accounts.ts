@@ -193,12 +193,22 @@ export async function createAccount(formData: {
     .select()
     .single();
 
-  if (
-    error &&
-    (error.message?.includes('yield_') ||
-      error.message?.includes('emergency') ||
-      error.message?.includes('account_role'))
-  ) {
+  if (error && error.message?.includes('account_role')) {
+    const withoutRole = {
+      ...baseRow,
+      ...(formData.yield_type ? { yield_type: formData.yield_type } : {}),
+      ...(formData.yield_rate !== undefined ? { yield_rate: formData.yield_rate } : {}),
+      is_emergency_reserve: resolvedRole !== 'operational',
+      ...(formData.emergency_target_amount !== undefined
+        ? { emergency_target_amount: formData.emergency_target_amount }
+        : {}),
+    };
+    const retryRole = await supabase.from('accounts').insert(withoutRole).select().single();
+    data = retryRole.data;
+    error = retryRole.error;
+  }
+
+  if (error && (error.message?.includes('yield_') || error.message?.includes('emergency'))) {
     const retry = await supabase.from('accounts').insert(baseRow).select().single();
     data = retry.data;
     error = retry.error;
@@ -272,12 +282,21 @@ export async function updateAccount(
     .eq('id', id)
     .eq('user_id', user.id);
 
-  if (
-    error &&
-    (error.message?.includes('yield_') ||
-      error.message?.includes('emergency') ||
-      error.message?.includes('account_role'))
-  ) {
+  if (error && error.message?.includes('account_role')) {
+    const withoutRoleUpdates = { ...fullUpdates };
+    delete withoutRoleUpdates.account_role;
+    if (resolvedRole !== undefined) {
+      withoutRoleUpdates.is_emergency_reserve = resolvedRole !== 'operational';
+    }
+    const retryRole = await supabase
+      .from('accounts')
+      .update(withoutRoleUpdates)
+      .eq('id', id)
+      .eq('user_id', user.id);
+    error = retryRole.error;
+  }
+
+  if (error && (error.message?.includes('yield_') || error.message?.includes('emergency'))) {
     const retry = await supabase
       .from('accounts')
       .update(baseUpdates)

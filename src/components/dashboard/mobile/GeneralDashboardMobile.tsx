@@ -59,10 +59,9 @@ export function GeneralDashboardMobile({
 
   const {
     operationalAccounts,
-    pocketAccounts,
-    reserveAccounts,
     isolatedAccounts,
     operationalBalance,
+    pocketsBalance,
     reserveBalance,
     totalPatrimonyBalance,
   } = useMemo(() => splitOperationalAndReserveAccounts(accounts), [accounts]);
@@ -240,62 +239,54 @@ export function GeneralDashboardMobile({
             </div>
           )}
 
-          {/* Hierarquia de Saldos: Caixinhas + Reserva de Emergência + Total Geral */}
+          {/* Resumo compacto: Caixinhas (expansível) + Total Geral */}
           {isolatedAccounts.length > 0 && (
             <div className="mt-3 pt-2.5 border-t border-[#1E293B]/60 space-y-1.5">
-              {pocketAccounts.map((p) => (
-                <div
-                  key={p.id}
-                  className="flex items-center justify-between text-xs text-[#94A3B8]"
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowReserveDetails((prev) => !prev)}
+                  className="w-full flex items-center justify-between text-xs text-[#94A3B8] hover:text-[#F8FAFC] transition"
                 >
-                  <span className="truncate pr-2 text-slate-300">📦 {p.name}</span>
-                  <span className="font-semibold text-sky-300 tabular-nums shrink-0">
-                    {formatHidden(formatCurrency(Number(p.current_balance || 0)))}
+                  <span className="flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Caixinhas ({isolatedAccounts.length})</span>
                   </span>
-                </div>
-              ))}
-
-              {reserveAccounts.length > 0 && (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setShowReserveDetails((prev) => !prev)}
-                    className="w-full flex items-center justify-between text-xs text-[#94A3B8] hover:text-[#F8FAFC] transition"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-[#FACC15]" />
-                      <span>Reserva de emergência</span>
-                    </span>
-                    <span className="flex items-center gap-1 font-bold text-[#FACC15] tabular-nums">
-                      {formatHidden(formatCurrency(reserveBalance))}
-                      <ChevronDown
-                        className={`w-3.5 h-3.5 transition-transform ${showReserveDetails ? 'rotate-180' : ''}`}
-                      />
-                    </span>
-                  </button>
-                  {showReserveDetails && (
-                    <div className="mt-2 p-2.5 rounded-xl bg-[#080B11] border border-[#1E293B] space-y-1 text-[11px]">
-                      {reserveAccounts.map((r) => (
-                        <div key={r.id} className="flex items-center justify-between text-[#94A3B8]">
-                          <span className="truncate">{r.name}</span>
-                          <span className="tabular-nums text-[#FACC15]">
-                            {formatHidden(formatCurrency(Number(r.current_balance || 0)))}
+                  <span className="flex items-center gap-1 font-bold text-sky-300 tabular-nums">
+                    {formatHidden(formatCurrency(pocketsBalance + reserveBalance))}
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform ${showReserveDetails ? 'rotate-180' : ''}`}
+                    />
+                  </span>
+                </button>
+                {showReserveDetails && (
+                  <div className="mt-2 p-2.5 rounded-xl bg-[#080B11] border border-[#1E293B] space-y-1 text-[11px]">
+                    {isolatedAccounts.map((acc) => {
+                      const isReserve = acc.account_role === 'emergency_reserve' || acc.is_emergency_reserve;
+                      return (
+                        <div key={acc.id} className="flex items-center justify-between gap-2 text-[#94A3B8]">
+                          <span className="truncate">
+                            {isReserve ? '🛡️ ' : '📦 '}
+                            {acc.name}
+                          </span>
+                          <span className={`tabular-nums shrink-0 font-semibold ${isReserve ? 'text-[#FACC15]' : 'text-sky-300'}`}>
+                            {formatHidden(formatCurrency(Number(acc.current_balance || 0)))}
                           </span>
                         </div>
-                      ))}
-                      <Link
-                        href="/contas"
-                        className="block text-right text-[#FACC15] font-semibold pt-0.5"
-                      >
-                        Transferir / Gerenciar →
-                      </Link>
-                    </div>
-                  )}
-                </div>
-              )}
+                      );
+                    })}
+                    <Link
+                      href="/contas"
+                      className="block text-right text-[#FACC15] font-semibold pt-0.5"
+                    >
+                      Transferir / Gerenciar →
+                    </Link>
+                  </div>
+                )}
+              </div>
 
               <div className="pt-1.5 border-t border-[#1E293B]/50 flex items-center justify-between text-[11px]">
-                <span className="text-[#64748B] font-medium">Total Geral (c/ Caixinhas e Reserva)</span>
+                <span className="text-[#64748B] font-medium">Total Geral</span>
                 <span className="font-bold text-[#CBD5E1] tabular-nums">
                   {formatHidden(formatCurrency(totalPatrimonyBalance))}
                 </span>

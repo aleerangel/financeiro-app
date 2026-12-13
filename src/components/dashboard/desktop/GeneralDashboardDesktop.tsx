@@ -158,10 +158,9 @@ export function GeneralDashboardDesktop({
   // Isolamento de Caixinhas e Reserva de Emergência: saldos e transações internas ficam fora do saldo livre
   const {
     operationalAccounts,
-    pocketAccounts,
-    reserveAccounts,
     isolatedAccounts,
     operationalBalance,
+    pocketsBalance,
     reserveBalance,
     totalPatrimonyBalance,
   } = splitOperationalAndReserveAccounts(accounts);
@@ -217,7 +216,6 @@ export function GeneralDashboardDesktop({
     totalAvailable += Number(c.available_limit || 0);
   }
 
-  const paidExpenseTotal = paidExpense + totalCurrentInvoice;
   const totalExpectedExpense = paidExpense + pendingExpense;
   const paidExpensePct =
     totalExpectedExpense > 0
@@ -337,42 +335,14 @@ export function GeneralDashboardDesktop({
             </div>
           </div>
           <div>
-            <h2 className="text-2xl font-bold text-[#F8FAFC] tabular-nums">{formatHidden(formatCurrency(totalBalance))}</h2>
-
-            {/* Indicador de Balanço Operacional Mensal */}
-            <div className="my-2">
-              <div className="flex items-center justify-between text-[10px] text-[#94A3B8] mb-1">
-                <span className="text-[#94A3B8]">Resultado no mês</span>
-                <span className={receivedIncome - paidExpenseTotal >= 0 ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>
-                  {receivedIncome - paidExpenseTotal >= 0 ? '+' : ''}{formatHidden(formatCurrency(receivedIncome - paidExpenseTotal))}
-                </span>
-              </div>
-              <div className="w-full h-1.5 bg-[#080B11] rounded-full overflow-hidden border border-[#1E293B]">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    receivedIncome >= paidExpenseTotal ? 'bg-[#FACC15]' : 'bg-rose-500'
-                  }`}
-                  style={{
-                    width: `${
-                      receivedIncome > 0
-                        ? Math.min(100, Math.max(12, Math.round((Math.max(0, receivedIncome - paidExpenseTotal) / receivedIncome) * 100)))
-                        : 20
-                    }%`,
-                  }}
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between text-[11px] text-[#94A3B8] mt-1 tabular-nums">
-              <span className={receivedIncome - paidExpense >= 0 ? 'text-emerald-400 font-medium' : 'text-rose-400 font-medium'}>
-                Balanço: {formatHidden(formatCurrency(receivedIncome - paidExpense))}
-              </span>
-              <span className="text-[#64748B]">
-                {operationalAccounts.length} {operationalAccounts.length === 1 ? 'conta' : 'contas'}
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="text-2xl font-bold text-[#F8FAFC] tabular-nums">{formatHidden(formatCurrency(totalBalance))}</h2>
+              <span className="text-[11px] text-[#64748B] shrink-0">
+                {operationalAccounts.length} {operationalAccounts.length === 1 ? 'conta livre' : 'contas livres'}
               </span>
             </div>
 
-            {/* Termômetro Executivo: Quanto posso gastar? (Sênior) */}
+            {/* Termômetro Executivo: Quanto posso gastar? */}
             <div className={`mt-3 p-2.5 rounded-xl border ${
               spendingLimit.isDeficit
                 ? 'bg-rose-500/10 border-rose-500/25 text-rose-300'
@@ -401,50 +371,45 @@ export function GeneralDashboardDesktop({
                 {spendingLimit.detail}
               </p>
             </div>
-            {/* Hierarquia de Saldos: Caixinhas + Reserva de Emergência + Total Geral */}
+
+            {/* Resumo compacto: Caixinhas (expansível) + Total Geral */}
             {isolatedAccounts.length > 0 && (
               <div className="mt-2.5 pt-2 border-t border-[#1E293B]/70 space-y-1.5">
-                {pocketAccounts.map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between text-[11px] text-[#94A3B8]"
+                <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+                  <button
+                    type="button"
+                    onClick={() => setShowReserveDetails((prev) => !prev)}
+                    className="flex items-center gap-1.5 hover:text-[#F8FAFC] transition"
                   >
-                    <span className="truncate pr-2">📦 {p.name}</span>
-                    <span className="font-semibold text-sky-300 tabular-nums shrink-0">
-                      {formatHidden(formatCurrency(Number(p.current_balance || 0)))}
+                    <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
+                    <span>
+                      Caixinhas ({isolatedAccounts.length})
                     </span>
-                  </div>
-                ))}
+                    <ChevronDown
+                      className={`w-3 h-3 transition-transform ${showReserveDetails ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+                  <span className="font-semibold text-sky-300 tabular-nums shrink-0">
+                    {formatHidden(formatCurrency(pocketsBalance + reserveBalance))}
+                  </span>
+                </div>
 
-                {reserveAccounts.length > 0 && (
-                  <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
-                    <button
-                      type="button"
-                      onClick={() => setShowReserveDetails((prev) => !prev)}
-                      className="flex items-center gap-1 hover:text-[#F8FAFC] transition"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5 text-[#FACC15]" />
-                      <span>Reserva de Emergência</span>
-                      <ChevronDown
-                        className={`w-3 h-3 transition-transform ${showReserveDetails ? 'rotate-180' : ''}`}
-                      />
-                    </button>
-                    <span className="font-semibold text-[#FACC15] tabular-nums shrink-0">
-                      {formatHidden(formatCurrency(reserveBalance))}
-                    </span>
-                  </div>
-                )}
-
-                {showReserveDetails && reserveAccounts.length > 0 && (
+                {showReserveDetails && (
                   <div className="p-2 rounded-lg bg-[#080B11] border border-[#1E293B] space-y-1 text-[10px]">
-                    {reserveAccounts.map((r) => (
-                      <div key={r.id} className="flex items-center justify-between text-[#94A3B8]">
-                        <span className="truncate">{r.name}</span>
-                        <span className="tabular-nums text-[#FACC15]">
-                          {formatHidden(formatCurrency(Number(r.current_balance || 0)))}
-                        </span>
-                      </div>
-                    ))}
+                    {isolatedAccounts.map((acc) => {
+                      const isReserve = acc.account_role === 'emergency_reserve' || acc.is_emergency_reserve;
+                      return (
+                        <div key={acc.id} className="flex items-center justify-between gap-2 text-[#94A3B8]">
+                          <span className="truncate">
+                            {isReserve ? '🛡️ ' : '📦 '}
+                            {acc.name}
+                          </span>
+                          <span className={`tabular-nums shrink-0 font-semibold ${isReserve ? 'text-[#FACC15]' : 'text-sky-300'}`}>
+                            {formatHidden(formatCurrency(Number(acc.current_balance || 0)))}
+                          </span>
+                        </div>
+                      );
+                    })}
                     <Link
                       href="/contas"
                       className="block text-right text-[#FACC15] hover:underline font-medium pt-0.5"
@@ -454,8 +419,8 @@ export function GeneralDashboardDesktop({
                   </div>
                 )}
 
-                <div className="pt-1.5 border-t border-[#1E293B]/50 flex items-center justify-between text-[11px]">
-                  <span className="text-[#64748B] font-medium">Total Geral (c/ Caixinhas e Reserva)</span>
+                <div className="pt-1 border-t border-[#1E293B]/50 flex items-center justify-between text-[11px]">
+                  <span className="text-[#64748B] font-medium">Total Geral</span>
                   <span className="font-bold text-[#CBD5E1] tabular-nums">
                     {formatHidden(formatCurrency(totalPatrimonyBalance))}
                   </span>

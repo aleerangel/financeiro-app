@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { X, TrendingUp, ShieldCheck, PiggyBank, Wallet, Target } from 'lucide-react';
+import { X, TrendingUp, ShieldCheck, PiggyBank, Wallet } from 'lucide-react';
 import { AccountRole, AccountType, AccountYieldType } from '@/types/database';
 import { resolveAccountRole } from '@/lib/account-reserve-utils';
 import { AccountWithBalance, createAccount, updateAccount } from '@/lib/actions/accounts';
@@ -130,7 +130,7 @@ function AccountModalDialog({ accountToEdit, onClose }: DialogProps) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-md bg-[#0D121F] border border-[#1E293B] rounded-2xl p-6 shadow-2xl relative">
+      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-[#0D121F] border border-[#1E293B] rounded-2xl p-6 shadow-2xl relative">
         <button
           onClick={onClose}
           className="absolute top-4 right-4 p-1.5 text-[#94A3B8] hover:text-[#F8FAFC] rounded-lg hover:bg-[#151D30] transition"
@@ -265,76 +265,85 @@ function AccountModalDialog({ accountToEdit, onClose }: DialogProps) {
             )}
           </div>
 
-          {/* Papel da Conta: Livre vs Caixinhas vs Reserva de Emergência */}
+          {/* Função da Conta: Conta Livre vs Caixinha (unificada, podendo ser marcada como Reserva de Emergência) */}
           <div className="p-3.5 bg-[#080B11]/70 border border-[#1E293B] rounded-2xl space-y-3">
             <span className="text-xs font-semibold text-[#F8FAFC] block">
-              Função desta Conta
+              Onde este dinheiro fica?
             </span>
             <div className="grid grid-cols-2 gap-2">
-              {[
-                {
-                  value: 'operational' as AccountRole,
-                  label: 'Conta Livre',
-                  desc: 'Dia a dia',
-                  icon: Wallet,
-                },
-                {
-                  value: 'pocket_bills' as AccountRole,
-                  label: 'Caixinha Contas',
-                  desc: 'Pagar boletos/parc.',
-                  icon: PiggyBank,
-                },
-                {
-                  value: 'pocket_goal' as AccountRole,
-                  label: 'Caixinha Meta',
-                  desc: 'Casamento, viagem...',
-                  icon: Target,
-                },
-                {
-                  value: 'emergency_reserve' as AccountRole,
-                  label: 'Reserva Emerg.',
-                  desc: 'Patrimônio protegido',
-                  icon: ShieldCheck,
-                },
-              ].map((opt) => {
-                const OptIcon = opt.icon;
-                const active = accountRole === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setAccountRole(opt.value)}
-                    className={`p-2 rounded-xl border text-left transition flex items-start gap-2 ${
-                      active
-                        ? 'bg-[#FACC15]/15 border-[#FACC15]/50 text-[#F8FAFC]'
-                        : 'bg-[#0D121F] border-[#1E293B] text-[#94A3B8] hover:border-[#334155]'
-                    }`}
-                  >
-                    <OptIcon
-                      className={`w-4 h-4 mt-0.5 shrink-0 ${
-                        active ? 'text-[#FACC15]' : 'text-[#64748B]'
-                      }`}
-                    />
-                    <div className="min-w-0">
-                      <span className="text-xs font-bold block truncate">{opt.label}</span>
-                      <span className="text-[10px] text-[#64748B] block truncate">{opt.desc}</span>
-                    </div>
-                  </button>
-                );
-              })}
+              <button
+                type="button"
+                onClick={() => setAccountRole('operational')}
+                className={`p-2.5 rounded-xl border text-left transition flex items-start gap-2 ${
+                  accountRole === 'operational'
+                    ? 'bg-[#FACC15]/15 border-[#FACC15]/50 text-[#F8FAFC]'
+                    : 'bg-[#0D121F] border-[#1E293B] text-[#94A3B8] hover:border-[#334155]'
+                }`}
+              >
+                <Wallet
+                  className={`w-4 h-4 mt-0.5 shrink-0 ${
+                    accountRole === 'operational' ? 'text-[#FACC15]' : 'text-[#64748B]'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <span className="text-xs font-bold block truncate">Conta Livre</span>
+                  <span className="text-[10px] text-[#64748B] block truncate">Uso do dia a dia</span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setAccountRole((prev) => (prev === 'operational' ? 'pocket_bills' : prev))
+                }
+                className={`p-2.5 rounded-xl border text-left transition flex items-start gap-2 ${
+                  accountRole !== 'operational'
+                    ? 'bg-sky-500/15 border-sky-400/50 text-[#F8FAFC]'
+                    : 'bg-[#0D121F] border-[#1E293B] text-[#94A3B8] hover:border-[#334155]'
+                }`}
+              >
+                <PiggyBank
+                  className={`w-4 h-4 mt-0.5 shrink-0 ${
+                    accountRole !== 'operational' ? 'text-sky-300' : 'text-[#64748B]'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <span className="text-xs font-bold block truncate">Caixinha</span>
+                  <span className="text-[10px] text-[#64748B] block truncate">Dinheiro separado</span>
+                </div>
+              </button>
             </div>
 
             {accountRole !== 'operational' && (
-              <div>
-                <label className="block text-[11px] font-medium text-[#94A3B8] mb-1">
-                  Meta / Objetivo (R$) — opcional
+              <div className="space-y-2.5 pt-1">
+                <label className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#0D121F] border border-[#1E293B] cursor-pointer">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-[#FACC15] shrink-0" />
+                    <span className="text-xs font-medium text-[#F8FAFC]">
+                      É minha Reserva de Emergência
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={accountRole === 'emergency_reserve'}
+                    onChange={(e) =>
+                      setAccountRole(e.target.checked ? 'emergency_reserve' : 'pocket_bills')
+                    }
+                    className="h-4 w-4 rounded border-[#1E293B] bg-[#080B11] accent-[#FACC15] cursor-pointer"
+                  />
                 </label>
-                <CurrencyInput
-                  value={emergencyTarget}
-                  onChangeValue={(_, formatted) => setEmergencyTarget(formatted)}
-                  placeholder="Ex: 15.000,00"
-                  className="w-full px-3.5 py-2 rounded-xl bg-[#080B11] border border-[#1E293B] text-xs font-bold text-[#FACC15] placeholder-[#64748B] focus:outline-none focus:border-[#FACC15]/50 transition tabular-nums"
-                />
+
+                <div>
+                  <label className="block text-[11px] font-medium text-[#94A3B8] mb-1">
+                    Meta / Objetivo (R$) — opcional
+                  </label>
+                  <CurrencyInput
+                    value={emergencyTarget}
+                    onChangeValue={(_, formatted) => setEmergencyTarget(formatted)}
+                    placeholder="Ex: 15.000,00"
+                    className="w-full px-3.5 py-2 rounded-xl bg-[#080B11] border border-[#1E293B] text-xs font-bold text-[#FACC15] placeholder-[#64748B] focus:outline-none focus:border-[#FACC15]/50 transition tabular-nums"
+                  />
+                </div>
               </div>
             )}
           </div>
