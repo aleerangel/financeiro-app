@@ -62,5 +62,11 @@ describe('account-reserve-utils', () => {
       )
     ).toBe(true);
     expect(isIsolatedReserveTransaction({ type: 'income', account_id: 'acc-1', notes: null }, reserveIds)).toBe(false);
+    expect(
+      isIsolatedReserveTransaction(
+        { type: 'expense', account_id: 'res-1', credit_card_id: 'card-1', notes: null },
+        reserveIds
+      )
+    ).toBe(false);
   });
 });

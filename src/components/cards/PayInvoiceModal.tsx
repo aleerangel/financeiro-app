@@ -21,6 +21,7 @@ import { formatCurrency, formatDate } from '@/lib/utils';
 import { getTodayYMD } from '@/lib/date-utils';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { parseCurrencyInputToNumber } from '@/lib/currency-mask';
+import { isEmergencyReserveAccount } from '@/lib/account-reserve-utils';
 import { toast } from 'sonner';
 
 interface PayInvoiceModalProps {
@@ -116,7 +117,8 @@ function PayInvoiceModalDialog({
         if (active) {
           setAccounts(list);
           if (list.length > 0) {
-            setSelectedAccountId((prev) => prev || list[0].id);
+            const firstOperational = list.find((a) => !isEmergencyReserveAccount(a));
+            setSelectedAccountId((prev) => prev || firstOperational?.id || list[0].id);
           }
           setLoadingAccounts(false);
         }
@@ -512,11 +514,16 @@ function PayInvoiceModalDialog({
                 onChange={(e) => setSelectedAccountId(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-[#080B11] border border-[#1E293B] rounded-xl text-xs sm:text-sm text-[#F8FAFC] focus:outline-none focus:border-[#FACC15]/50 transition"
               >
-                {accounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.name} ({formatCurrency(acc.current_balance)})
-                  </option>
-                ))}
+                {accounts.map((acc) => {
+                  const isIsolated = isEmergencyReserveAccount(acc);
+                  return (
+                    <option key={acc.id} value={acc.id}>
+                      {isIsolated ? '📦 ' : ''}
+                      {acc.name} ({formatCurrency(acc.current_balance)})
+                      {isIsolated ? ' • Caixinha' : ''}
+                    </option>
+                  );
+                })}
                 <option value="none">Não debitar de nenhuma conta (pagamento externo)</option>
               </select>
             )}

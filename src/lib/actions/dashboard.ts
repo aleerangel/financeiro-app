@@ -1114,6 +1114,7 @@ export async function getGeneralDashboardData(
     due_date: string;
     transaction_date?: string;
     account_id?: string | null;
+    credit_card_id?: string | null;
     description: string;
     notes: string | null;
     scope?: string;
@@ -1131,7 +1132,7 @@ export async function getGeneralDashboardData(
     fetchAllPages<GeneralTxRow>((from, to) =>
       supabase
         .from('transactions')
-        .select('id, amount, type, is_paid, paid_at, due_date, transaction_date, account_id, description, notes, scope, category:categories(id, name, color)')
+        .select('id, amount, type, is_paid, paid_at, due_date, transaction_date, account_id, credit_card_id, description, notes, scope, category:categories(id, name, color)')
         .eq('user_id', user.id)
         .or(
           `and(is_paid.eq.true,paid_at.gte.${salesQueryStart},paid_at.lte.${salesQueryEnd}),and(is_paid.eq.true,paid_at.is.null,due_date.gte.${queryStartDate},due_date.lte.${queryEndDate}),and(is_paid.eq.false,due_date.gte.${queryStartDate},due_date.lte.${queryEndDate})`

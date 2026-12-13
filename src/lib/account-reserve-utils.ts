@@ -138,10 +138,11 @@ export function isTransferTransaction(
  * ou uma transferência entre contas, devendo ser excluída dos totais de Receitas/Despesas.
  */
 export function isIsolatedReserveTransaction(
-  tx: { type: string; account_id?: string | null; notes?: string | null },
+  tx: { type: string; account_id?: string | null; credit_card_id?: string | null; notes?: string | null },
   reserveAccountIds: Set<string>
 ): boolean {
   if (isTransferTransaction(tx)) return true;
+  if (tx.credit_card_id) return false;
   if (reserveAccountIds.size === 0) return false;
   if (!tx.account_id) return false;
   return reserveAccountIds.has(tx.account_id);

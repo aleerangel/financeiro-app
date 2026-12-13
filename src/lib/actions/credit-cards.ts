@@ -10,6 +10,31 @@ import {
   getCardInvoiceStatus,
   createAdvancePaymentNotes,
 } from '@/lib/credit-card-utils';
+import { isEmergencyReserveAccount } from '@/lib/account-reserve-utils';
+
+async function resolveDefaultOperationalAccountId(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string
+): Promise<string | null> {
+  const { data: accs, error } = await supabase
+    .from('accounts')
+    .select('id, account_role, is_emergency_reserve')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: true });
+
+  if (error) {
+    const { data: fallbackAccs } = await supabase
+      .from('accounts')
+      .select('id, is_emergency_reserve')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: true });
+    const firstOp = (fallbackAccs || []).find((a) => !isEmergencyReserveAccount(a));
+    return firstOp?.id || fallbackAccs?.[0]?.id || null;
+  }
+
+  const firstOperational = (accs || []).find((a) => !isEmergencyReserveAccount(a));
+  return firstOperational?.id || accs?.[0]?.id || null;
+}
 
 export interface CreditCardWithUsage extends CreditCard {
   used_limit: number;
@@ -293,16 +318,8 @@ export async function setCreditCardInvoicePaid(
   } else if (accountId) {
     updatePayload.account_id = accountId;
   } else {
-    // Se isPaid=true e accountId não foi informado nem é 'none', vincula à primeira conta bancária do usuário
-    const { data: defaultAcc } = await supabase
-      .from('accounts')
-      .select('id')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
-
-    updatePayload.account_id = defaultAcc?.id || null;
+    // Se isPaid=true e accountId não foi informado nem é 'none', vincula à primeira conta livre do usuário
+    updatePayload.account_id = await resolveDefaultOperationalAccountId(supabase, user.id);
   }
 
   const { error } = await supabase
@@ -384,16 +401,8 @@ export async function payCreditCardInvoiceAmount(
   } else if (accountId) {
     resolvedAccountId = accountId;
   } else {
-    // Se accountId não foi informado nem é 'none', vincula à conta bancária padrão do usuário
-    const { data: defaultAcc } = await supabase
-      .from('accounts')
-      .select('id')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
-
-    resolvedAccountId = defaultAcc?.id || null;
+    // Se accountId não foi informado nem é 'none', vincula à conta livre padrão do usuário
+    resolvedAccountId = await resolveDefaultOperationalAccountId(supabase, user.id);
   }
 
   // Caso 1: Pagamento direcionado a um lançamento específico da fatura
@@ -414,7 +423,7 @@ export async function payCreditCardInvoiceAmount(
 
     if (roundedAmount >= itemAmt - 0.009) {
       // Quita o lançamento inteiro
-      await supabase
+      const { error: payErr } = await supabase
         .from('transactions')
         .update({
           is_paid: true,
@@ -423,24 +432,26 @@ export async function payCreditCardInvoiceAmount(
         })
         .eq('id', targetItem.id)
         .eq('user_id', user.id);
+      if (payErr) throw new Error(payErr.message);
     } else {
       // Abate parcialmente este lançamento: divide em parcela paga e saldo pendente
       const paidPart = roundedAmount;
       const unpaidPart = Math.round((itemAmt - paidPart) * 100) / 100;
 
       // 1. Atualiza o item original para o valor restante não pago
-      await supabase
+      const { error: updErr } = await supabase
         .from('transactions')
         .update({
           amount: unpaidPart,
         })
         .eq('id', targetItem.id)
         .eq('user_id', user.id);
+      if (updErr) throw new Error(updErr.message);
 
       // 2. Insere a parcela quitada vinculada à conta pagadora com metadados reversíveis
       const updatedNotes = createAdvancePaymentNotes(targetItem.id, paidPart, targetItem.notes);
 
-      await supabase
+      const { error: insErr } = await supabase
         .from('transactions')
         .insert({
           user_id: user.id,
@@ -461,6 +472,7 @@ export async function payCreditCardInvoiceAmount(
           is_paid: true,
           paid_at: nowIso,
         });
+      if (insErr) throw new Error(insErr.message);
     }
 
     revalidatePath('/cartoes');
@@ -492,7 +504,7 @@ export async function payCreditCardInvoiceAmount(
 
     if (itemAmt <= remaining + 0.009) {
       // Quita o item inteiro e vincula à conta bancária pagadora (se informada)
-      await supabase
+      const { error: itemPayErr } = await supabase
         .from('transactions')
         .update({
           is_paid: true,
@@ -501,6 +513,7 @@ export async function payCreditCardInvoiceAmount(
         })
         .eq('id', item.id)
         .eq('user_id', user.id);
+      if (itemPayErr) throw new Error(itemPayErr.message);
 
       remaining = Math.round((remaining - itemAmt) * 100) / 100;
     } else {
@@ -509,18 +522,19 @@ export async function payCreditCardInvoiceAmount(
       const unpaidPart = Math.round((itemAmt - paidPart) * 100) / 100;
 
       // 1. Atualiza o item original para o valor restante não pago
-      await supabase
+      const { error: itemUpdErr } = await supabase
         .from('transactions')
         .update({
           amount: unpaidPart,
         })
         .eq('id', item.id)
         .eq('user_id', user.id);
+      if (itemUpdErr) throw new Error(itemUpdErr.message);
 
       // 2. Insere a parte quitada vinculada à conta pagadora com metadados reversíveis
       const updatedNotes = createAdvancePaymentNotes(item.id, paidPart, item.notes);
 
-      await supabase
+      const { error: itemInsErr } = await supabase
         .from('transactions')
         .insert({
           user_id: user.id,
@@ -541,6 +555,7 @@ export async function payCreditCardInvoiceAmount(
           is_paid: true,
           paid_at: nowIso,
         });
+      if (itemInsErr) throw new Error(itemInsErr.message);
 
       remaining = 0;
       break;
