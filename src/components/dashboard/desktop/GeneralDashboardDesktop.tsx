@@ -647,12 +647,14 @@ export function GeneralDashboardDesktop({
         isOpen={evolutionModalState !== null}
         onClose={() => setEvolutionModalState(null)}
         type={evolutionModalState?.type || 'expense'}
+        incomeCategories={generalData?.incomeCategoryEvolution || []}
+        expenseCategories={generalData?.expenseCategoryEvolution || []}
         categories={
           evolutionModalState?.type === 'income'
             ? generalData?.incomeCategoryEvolution || []
             : generalData?.expenseCategoryEvolution || []
         }
-        transactions={transactions}
+        transactions={operationalTransactions}
         currentMonth={evolutionModalState?.refMonth ?? month}
         year={evolutionModalState?.refYear ?? year}
         formattedMonth={formattedMonth}

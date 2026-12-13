@@ -18,6 +18,8 @@ import {
 import { Transaction } from '@/types/database';
 import {
   CategoryMonthlyEvolutionItem,
+  RawEvolutionTransaction,
+  buildYearlyCategoryEvolution,
   computeCategoryEvolutionMetrics,
   resolveTransactionCategoryInfo,
 } from '@/lib/category-evolution-utils';
@@ -82,13 +84,14 @@ export function CategoryEvolutionModal({
     return expenseCategories || (type === 'expense' ? categories : []) || [];
   }, [activeType, incomeCategories, expenseCategories, type, categories]);
 
-  const parentKey = `${activeType}-${year}-${currentMonth}`;
+  const parentKey = `${year}-${currentMonth}`;
   const [overrideState, setOverrideState] = useState<{
     parentKey: string;
     month: number;
     year: number;
     transactions: Transaction[] | null;
-    categories: CategoryMonthlyEvolutionItem[] | null;
+    incomeCategories: CategoryMonthlyEvolutionItem[] | null;
+    expenseCategories: CategoryMonthlyEvolutionItem[] | null;
     loading: boolean;
   } | null>(null);
 
@@ -98,14 +101,34 @@ export function CategoryEvolutionModal({
   const refMonth = activeOverride ? activeOverride.month : currentMonth;
   const refYear = activeOverride ? activeOverride.year : year;
   const loadingMonthData = activeOverride ? activeOverride.loading : false;
-  const activeCategories =
-    activeOverride && activeOverride.categories !== null
-      ? activeOverride.categories
-      : baseCategories;
   const activeTransactions =
     activeOverride && activeOverride.transactions !== null
       ? activeOverride.transactions
       : transactions;
+
+  const activeCategories = useMemo(() => {
+    const overrideList =
+      activeType === 'income'
+        ? activeOverride?.incomeCategories
+        : activeOverride?.expenseCategories;
+    if (overrideList && overrideList.length > 0) {
+      return overrideList;
+    }
+    if (baseCategories.length > 0) {
+      return baseCategories;
+    }
+    if (activeTransactions.length > 0) {
+      const built = buildYearlyCategoryEvolution(
+        activeTransactions as unknown as RawEvolutionTransaction[],
+        refYear
+      );
+      return activeType === 'income'
+        ? built.incomeCategories
+        : built.expenseCategories;
+    }
+    return [];
+  }, [activeType, activeOverride, baseCategories, activeTransactions, refYear]);
+
   const activeFormattedMonth = `${MONTH_FULL_LABELS[refMonth]} de ${refYear}`;
 
   const isIncome = activeType === 'income';
@@ -121,7 +144,8 @@ export function CategoryEvolutionModal({
       month: nextMonth,
       year: nextYear,
       transactions: activeOverride?.transactions ?? null,
-      categories: nextYear === refYear ? activeOverride?.categories ?? null : null,
+      incomeCategories: nextYear === refYear ? activeOverride?.incomeCategories ?? null : null,
+      expenseCategories: nextYear === refYear ? activeOverride?.expenseCategories ?? null : null,
       loading: true,
     });
 
@@ -133,15 +157,16 @@ export function CategoryEvolutionModal({
     Promise.all(fetchPromises)
       .then((results) => {
         const txs = results[0] as Transaction[];
-        let nextCats: CategoryMonthlyEvolutionItem[] | null = null;
+        let nextIncomeCats: CategoryMonthlyEvolutionItem[] | null = null;
+        let nextExpenseCats: CategoryMonthlyEvolutionItem[] | null = null;
 
         if (nextYear !== year && results[1]) {
           const evo = results[1] as {
             incomeCategories: CategoryMonthlyEvolutionItem[];
             expenseCategories: CategoryMonthlyEvolutionItem[];
           };
-          nextCats =
-            activeType === 'income' ? evo.incomeCategories : evo.expenseCategories;
+          nextIncomeCats = evo.incomeCategories;
+          nextExpenseCats = evo.expenseCategories;
         }
 
         setOverrideState((prev) => {
@@ -156,7 +181,8 @@ export function CategoryEvolutionModal({
           return {
             ...prev,
             transactions: txs,
-            categories: nextCats,
+            incomeCategories: nextIncomeCats ?? prev.incomeCategories,
+            expenseCategories: nextExpenseCats ?? prev.expenseCategories,
             loading: false,
           };
         });
