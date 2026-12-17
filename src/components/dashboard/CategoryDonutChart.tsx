@@ -7,6 +7,7 @@ import {
   computeCategoryEvolutionMetrics,
 } from '@/lib/category-evolution-utils';
 import { useReferenceMonthTransactions } from '@/hooks/useReferenceMonthTransactions';
+import { isBalanceAdjustmentTransaction, isTransferTransaction } from '@/lib/account-reserve-utils';
 import { generateCategoryBreakdownInsight } from '@/lib/insight-utils';
 import { formatCurrency } from '@/lib/utils';
 import { isPastMonth } from '@/lib/date-utils';
@@ -84,7 +85,9 @@ export function CategoryDonutChart({
     pendingExpensePct,
     insight,
   } = useMemo(() => {
-    const expenseTxs = activeTransactions.filter((t) => t.type === 'expense');
+    const expenseTxs = activeTransactions.filter(
+      (t) => t.type === 'expense' && !isTransferTransaction(t) && !isBalanceAdjustmentTransaction(t)
+    );
 
     let paidExp = 0;
     let pendExp = 0;

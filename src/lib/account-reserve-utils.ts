@@ -1,6 +1,7 @@
 import { AccountRole } from '@/types/database';
 
 export const TRANSFER_TAG = '[Transferência]';
+export const BALANCE_ADJUSTMENT_TAG = '[Ajuste de Saldo]';
 
 export interface ReserveAccountLike {
   id: string;
@@ -133,15 +134,21 @@ export function isTransferTransaction(
   return Boolean(tx.notes && tx.notes.includes(TRANSFER_TAG));
 }
 
+export function isBalanceAdjustmentTransaction(
+  tx: { notes?: string | null }
+): boolean {
+  return Boolean(tx.notes && tx.notes.includes(BALANCE_ADJUSTMENT_TAG));
+}
+
 /**
- * Identifica se uma transação é um movimento interno isolado de uma Caixinha/Reserva
- * ou uma transferência entre contas, devendo ser excluída dos totais de Receitas/Despesas.
+ * Identifica se uma transação é um movimento interno isolado de uma Caixinha/Reserva,
+ * uma transferência entre contas ou um ajuste de saldo, devendo ser excluída dos totais de Receitas/Despesas.
  */
 export function isIsolatedReserveTransaction(
   tx: { type: string; account_id?: string | null; credit_card_id?: string | null; notes?: string | null },
   reserveAccountIds: Set<string>
 ): boolean {
-  if (isTransferTransaction(tx)) return true;
+  if (isTransferTransaction(tx) || isBalanceAdjustmentTransaction(tx)) return true;
   if (tx.credit_card_id) return false;
   if (reserveAccountIds.size === 0) return false;
   if (!tx.account_id) return false;

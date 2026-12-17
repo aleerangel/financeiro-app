@@ -10,6 +10,7 @@ import {
 } from '@/lib/category-evolution-utils';
 import { resolveIncomeCategoryMeta } from '@/lib/business-scope-utils';
 import { useReferenceMonthTransactions } from '@/hooks/useReferenceMonthTransactions';
+import { isBalanceAdjustmentTransaction, isTransferTransaction } from '@/lib/account-reserve-utils';
 import { generateCategoryBreakdownInsight } from '@/lib/insight-utils';
 import { formatCurrency } from '@/lib/utils';
 import { isPastMonth } from '@/lib/date-utils';
@@ -110,6 +111,7 @@ export function MonthlyBarChart({
     >();
 
     for (const t of activeTransactions) {
+      if (isTransferTransaction(t) || isBalanceAdjustmentTransaction(t)) continue;
       const amt = Number(t.amount);
       if (t.type === 'income') {
         if (t.is_paid) {

@@ -68,5 +68,11 @@ describe('account-reserve-utils', () => {
         reserveIds
       )
     ).toBe(false);
+    expect(
+      isIsolatedReserveTransaction(
+        { type: 'expense', account_id: 'acc-1', notes: '[Ajuste de Saldo] Reajuste manual de saldo na data atual' },
+        reserveIds
+      )
+    ).toBe(true);
   });
 });
