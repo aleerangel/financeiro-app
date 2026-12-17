@@ -1126,7 +1126,7 @@ export async function getGeneralDashboardData(
     { data: salesData, error: salesError },
     { data: amortizationsData },
     { data: paidInvoicesData },
-    { data: priorBalanceData, error: priorBalanceError },
+    { data: priorTxData },
     { data: userAccountsMeta, error: userAccountsMetaError },
   ] = await Promise.all([
     fetchAllPages<GeneralTxRow>((from, to) =>
@@ -1168,9 +1168,37 @@ export async function getGeneralDashboardData(
         )
         .range(from, to) as unknown as PromiseLike<{ data: { amount: number; paid_at: string | null; due_date: string }[] | null; error: { message: string } | null }>
     ),
-    // Saldo acumulado anterior ao período, calculado no banco
-    supabase.rpc('get_account_prior_balance', { p_before: queryStartDate }),
-    // Metadados das contas para isolar Caixinhas e Reservas de Emergência
+    // Transações pagas anteriores ao período (todas as contas: livres, caixinhas e reserva)
+    fetchAllPages<{
+      amount: number;
+      type: string;
+      paid_at: string | null;
+      due_date: string | null;
+      transaction_date: string | null;
+    }>((from, to) =>
+      supabase
+        .from('transactions')
+        .select('amount, type, paid_at, due_date, transaction_date')
+        .eq('user_id', user.id)
+        .eq('is_paid', true)
+        .not('account_id', 'is', null)
+        .or(
+          `paid_at.lt.${salesQueryStart},and(paid_at.is.null,due_date.lt.${queryStartDate})`
+        )
+        .range(from, to) as unknown as PromiseLike<{
+        data:
+          | {
+              amount: number;
+              type: string;
+              paid_at: string | null;
+              due_date: string | null;
+              transaction_date: string | null;
+            }[]
+          | null;
+        error: { message: string } | null;
+      }>
+    ),
+    // Metadados das contas (saldo inicial + flags de caixinha/reserva)
     supabase
       .from('accounts')
       .select('id, initial_balance, is_emergency_reserve, account_role')
@@ -1178,8 +1206,10 @@ export async function getGeneralDashboardData(
   ]);
 
   let reserveAccountIds = new Set<string>();
+  let allAccountsInitialList: { id: string; initial_balance: number | null }[] = [];
   if (!userAccountsMetaError && userAccountsMeta) {
     reserveAccountIds = getReserveAccountIdSet(userAccountsMeta);
+    allAccountsInitialList = userAccountsMeta;
   } else if (userAccountsMetaError) {
     const { data: fallbackAccs } = await supabase
       .from('accounts')
@@ -1187,6 +1217,7 @@ export async function getGeneralDashboardData(
       .eq('user_id', user.id);
     if (fallbackAccs) {
       reserveAccountIds = getReserveAccountIdSet(fallbackAccs);
+      allAccountsInitialList = fallbackAccs;
     }
   }
 
@@ -1234,8 +1265,8 @@ export async function getGeneralDashboardData(
 
       const amt = Number(t.amount) || 0;
 
-      // Movimentação de saldo bancário operacional ignora contas de Reserva de Emergência
-      if (t.account_id && !reserveAccountIds.has(t.account_id)) {
+      // Movimentação de saldo consolidado considera todas as contas (livres, caixinhas e reserva de emergência)
+      if (t.account_id) {
         const signedAmt = t.type === 'income' ? amt : -amt;
         accountDeltasByDate.set(
           effectiveDate,
@@ -1253,41 +1284,18 @@ export async function getGeneralDashboardData(
     }
   }
 
-  let basePriorBalance = 0;
-
-  if (!priorBalanceError && priorBalanceData !== null && priorBalanceData !== undefined) {
-    basePriorBalance = Number(priorBalanceData) || 0;
-  } else {
-    if (priorBalanceError) {
-      console.warn(
-        'RPC get_account_prior_balance indisponível, usando cálculo local:',
-        priorBalanceError.message
-      );
-    }
-
-    const [{ data: accountsData }, { data: priorTxData }] = await Promise.all([
-      supabase.from('accounts').select('id, initial_balance').eq('user_id', user.id),
-      supabase
-        .from('transactions')
-        .select('amount, type, account_id, paid_at, due_date, transaction_date')
-        .eq('user_id', user.id)
-        .eq('is_paid', true)
-        .not('account_id', 'is', null)
-        .lt('due_date', queryStartDate),
-    ]);
-
-    basePriorBalance = (accountsData || [])
-      .filter((a) => !reserveAccountIds.has(a.id))
-      .reduce((acc, a) => acc + (Number(a.initial_balance) || 0), 0);
-    for (const t of priorTxData || []) {
-      if (t.account_id && reserveAccountIds.has(t.account_id)) continue;
-      const effectiveDate = t.paid_at
-        ? getZonedYMD(t.paid_at)
-        : t.due_date || t.transaction_date || '';
-      if (effectiveDate && effectiveDate >= queryStartDate) continue;
-      const amt = Number(t.amount) || 0;
-      basePriorBalance += t.type === 'income' ? amt : -amt;
-    }
+  // Saldo acumulado anterior ao período inclui todas as contas (livres, caixinhas e reserva)
+  let basePriorBalance = allAccountsInitialList.reduce(
+    (acc, a) => acc + (Number(a.initial_balance) || 0),
+    0
+  );
+  for (const t of priorTxData || []) {
+    const effectiveDate = t.paid_at
+      ? getZonedYMD(t.paid_at)
+      : t.due_date || t.transaction_date || '';
+    if (effectiveDate && effectiveDate >= queryStartDate) continue;
+    const amt = Number(t.amount) || 0;
+    basePriorBalance += t.type === 'income' ? amt : -amt;
   }
 
   const sortedDeltaDates = Array.from(accountDeltasByDate.keys()).sort();
